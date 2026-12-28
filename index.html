@@ -383,9 +383,11 @@
         <h2 id="toolsModalTitle">Data &amp; Tools</h2>
         <button type="button" class="icon-btn icon-btn-dark" id="closeToolsBtn" aria-label="Close tools menu">&times;</button>
       </div>
-      <p class="modal-note">All leads are saved directly on this device using <code>localStorage</code> (<strong id="toolsLeadCount">0</strong> leads stored). Export a CSV anytime to back up or import into Google Sheets.</p>
+      <p class="modal-note">All leads are saved directly on this device using <code>localStorage</code> (<strong id="toolsLeadCount">0</strong> leads stored). Import <code>harrisburg_commercial_leads.csv</code> (duplicates skipped) or export a CSV anytime for Google Sheets.</p>
+      <input type="file" id="csvImportInput" accept=".csv,text/csv" class="hidden" aria-label="Import leads CSV file">
       <div class="modal-actions">
         <button type="button" class="btn btn-gold btn-block" id="toolsExportBtn">Export All Leads to CSV</button>
+        <button type="button" class="btn btn-white-outline btn-block" id="toolsImportBtn">Import CSV</button>
         <button type="button" class="btn btn-white-outline btn-block" id="toolsRestoreSampleBtn">Restore Sample Harrisburg Leads</button>
         <button type="button" class="btn btn-danger-outline btn-block" id="toolsClearAllBtn">Clear All Leads</button>
       </div>
