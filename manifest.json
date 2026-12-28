@@ -1,0 +1,31 @@
+{
+  "name": "Rush Royalties Route Tracker",
+  "short_name": "RR Tracker",
+  "description": "Lightweight offline-capable landscaping lead intake, ballpark quote calculator, and route tracker for Rush Royalties LLC (Harrisburg, PA area).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#f5c518",
+  "icons": [
+    {
+      "src": "icons/icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
