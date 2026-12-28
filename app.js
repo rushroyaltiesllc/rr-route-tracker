@@ -347,7 +347,9 @@
     toolsModal: document.getElementById('toolsModal'),
     closeToolsBtn: document.getElementById('closeToolsBtn'),
     toolsLeadCount: document.getElementById('toolsLeadCount'),
+    csvImportInput: document.getElementById('csvImportInput'),
     toolsExportBtn: document.getElementById('toolsExportBtn'),
+    toolsImportBtn: document.getElementById('toolsImportBtn'),
     toolsRestoreSampleBtn: document.getElementById('toolsRestoreSampleBtn'),
     toolsClearAllBtn: document.getElementById('toolsClearAllBtn'),
 
@@ -591,12 +593,19 @@
      Filtering & Grouping
      ========================================================================== */
 
+  function getLeadShore(lead) {
+    if (lead && lead.shore && (lead.shore === 'East Shore' || lead.shore === 'West Shore' || lead.shore === 'Other')) {
+      return lead.shore;
+    }
+    return getShore(lead ? lead.zone : '');
+  }
+
   function getFilteredLeads() {
     const q = state.searchQuery.trim().toLowerCase();
 
     return state.leads.filter((lead) => {
       if (state.statusFilter !== 'All' && lead.status !== state.statusFilter) return false;
-      const shore = getShore(lead.zone);
+      const shore = getLeadShore(lead);
       if (state.shoreFilter !== 'All' && shore !== state.shoreFilter) return false;
 
       if (q) {
@@ -796,24 +805,32 @@
   }
 
   function renderLeadCard(lead) {
-    const shore = getShore(lead.zone);
+    const shore = getLeadShore(lead);
     const lotMeta = LOT_SIZES[lead.lotSize] || LOT_SIZES.small;
     const contactHref = buildContactHref(lead.contact);
     const encodedAddress = encodeURIComponent(lead.address || '');
     const mapsUrl = `https://maps.apple.com/?q=${encodedAddress}`;
     const nextStatus = nextStatusLabel(lead.status);
+    const hasServices = Array.isArray(lead.services) && lead.services.length > 0;
+    const isUnquoted = !hasServices && !(Number(lead.finalPrice) > 0) && !lead.isPriceOverridden;
 
-    const servicesHtml = (lead.services || [])
-      .map((key) => `<span class="service-tag">${escapeHtml(SERVICES[key] ? SERVICES[key].label : key)}</span>`)
-      .join('');
+    const servicesHtml = hasServices
+      ? lead.services
+          .map((key) => `<span class="service-tag">${escapeHtml(SERVICES[key] ? SERVICES[key].label : key)}</span>`)
+          .join('')
+      : '';
 
     const statusOptions = STATUS_ORDER.map(
       (st) => `<option value="${escapeHtml(st)}"${lead.status === st ? ' selected' : ''}>${escapeHtml(st)}</option>`
     ).join('');
 
-    const contactHtml = contactHref
-      ? `<a class="lead-contact" href="${escapeHtml(contactHref)}">${escapeHtml(lead.contact)}</a>`
-      : `<span class="lead-contact" style="text-decoration:none">${escapeHtml(lead.contact)}</span>`;
+    const contactHtml = lead.contact
+      ? contactHref
+        ? `<a class="lead-contact" href="${escapeHtml(contactHref)}">${escapeHtml(lead.contact)}</a>`
+        : `<span class="lead-contact" style="text-decoration:none">${escapeHtml(lead.contact)}</span>`
+      : '';
+
+    const priceDisplay = isUnquoted ? 'TBD' : formatCurrency(lead.finalPrice);
 
     const advanceBtnHtml = nextStatus
       ? `<button type="button" class="advance-btn" data-action="advance-status" data-id="${escapeHtml(lead.id)}">${escapeHtml(nextStatus)} &rarr;</button>`
@@ -827,7 +844,7 @@
             ${contactHtml}
           </div>
           <div class="lead-price-box">
-            <div class="lead-price">${formatCurrency(lead.finalPrice)}</div>
+            <div class="lead-price">${priceDisplay}</div>
             ${lead.isPriceOverridden ? '<span class="lead-custom-tag">Custom</span>' : ''}
           </div>
         </div>
@@ -835,7 +852,7 @@
         <div class="lead-badges">
           <span class="status-badge ${statusClass(lead.status)}">${lead.status === 'Completed' ? '&#10003; ' : ''}${escapeHtml(lead.status)}</span>
           <span class="meta-pill">${escapeHtml(lead.preferredDay)}</span>
-          <span class="meta-pill">${escapeHtml(lotMeta.badge)}</span>
+          ${hasServices ? `<span class="meta-pill">${escapeHtml(lotMeta.badge)}</span>` : ''}
           <span class="shore-tag ${shoreClass(shore)}">${escapeHtml(shore)}</span>
         </div>
 
@@ -847,7 +864,7 @@
           <span>${escapeHtml(lead.address)}</span>
         </div>
 
-        <div class="service-tags">${servicesHtml}</div>
+        ${servicesHtml ? `<div class="service-tags">${servicesHtml}</div>` : ''}
 
         ${lead.notes ? `<p class="lead-notes">${escapeHtml(lead.notes)}</p>` : ''}
 
@@ -980,6 +997,183 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
 
     showToast(`Exported ${state.leads.length} leads to CSV`);
+  }
+
+  /* ==========================================================================
+     CSV Import (Exact 7-column Harrisburg Commercial Leads format)
+     ========================================================================== */
+
+  const EXPECTED_IMPORT_HEADERS = [
+    'Customer Name',
+    'Phone or Email',
+    'Street Address',
+    'Zone',
+    'Shore',
+    'Status',
+    'Notes',
+  ];
+
+  function normalizeAddress(addr) {
+    return String(addr || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  }
+
+  function parseCSV(text) {
+    const input = String(text || '').replace(/^\uFEFF/, '');
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < input.length; i++) {
+      const ch = input[i];
+      const next = input[i + 1];
+
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          field += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          field += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(field);
+        field = '';
+      } else if (ch === '\r' && next === '\n') {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+        i++;
+      } else if (ch === '\n' || ch === '\r') {
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = '';
+      } else {
+        field += ch;
+      }
+    }
+
+    if (field.length > 0 || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+
+    return rows;
+  }
+
+  function importLeadsFromCSVText(csvText) {
+    const rows = parseCSV(csvText);
+    if (rows.length === 0) {
+      showToast('CSV file is empty.');
+      return { added: 0, skipped: 0, error: 'empty' };
+    }
+
+    const header = rows[0].map((col) => col.trim());
+    const headerMatches =
+      header.length === EXPECTED_IMPORT_HEADERS.length &&
+      EXPECTED_IMPORT_HEADERS.every((expected, idx) => header[idx] === expected);
+
+    if (!headerMatches) {
+      showToast('CSV headers must match the 7 required columns.');
+      return { added: 0, skipped: 0, error: 'header_mismatch' };
+    }
+
+    const existingAddresses = new Set(
+      state.leads.map((lead) => normalizeAddress(lead.address)).filter(Boolean)
+    );
+
+    const newLeads = [];
+    let skipped = 0;
+    const nowBase = Date.now();
+    const nowIso = new Date(nowBase).toISOString();
+
+    for (let i = 1; i < rows.length; i++) {
+      const cols = rows[i];
+      if (!cols || cols.every((c) => !String(c || '').trim())) continue;
+
+      const name = (cols[0] || '').trim();
+      const contact = (cols[1] || '').trim();
+      const address = (cols[2] || '').trim();
+      const zone = (cols[3] || '').trim() || 'Other';
+      const rawShore = (cols[4] || '').trim();
+      const rawStatus = (cols[5] || '').trim();
+      const notes = (cols[6] || '').trim();
+
+      if (!name || !address) {
+        skipped++;
+        continue;
+      }
+
+      const normAddr = normalizeAddress(address);
+      if (existingAddresses.has(normAddr)) {
+        skipped++;
+        continue;
+      }
+      existingAddresses.add(normAddr);
+
+      const shore =
+        rawShore === 'East Shore' || rawShore === 'West Shore' || rawShore === 'Other'
+          ? rawShore
+          : getShore(zone);
+      const status = STATUS_ORDER.includes(rawStatus) ? rawStatus : 'New Lead';
+
+      newLeads.push({
+        id: `csv_${nowBase}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        contact,
+        address,
+        zone,
+        shore,
+        lotSize: 'small',
+        services: [],
+        preferredDay: 'Flexible',
+        status,
+        notes,
+        estimatedPrice: 0,
+        finalPrice: 0,
+        isPriceOverridden: false,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    if (newLeads.length > 0) {
+      state.leads = [...state.leads, ...newLeads];
+      persistLeads();
+      renderDashboard();
+      const dupMsg = skipped > 0 ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : '';
+      showToast(`Imported ${newLeads.length} lead${newLeads.length === 1 ? '' : 's'}${dupMsg}`);
+    } else if (skipped > 0) {
+      showToast(`No new leads — ${skipped} duplicate${skipped === 1 ? '' : 's'} skipped`);
+    } else {
+      showToast('No lead rows found in CSV.');
+    }
+
+    return { added: newLeads.length, skipped, error: null };
+  }
+
+  function handleCSVFileSelected(e) {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      importLeadsFromCSVText(String(reader.result || ''));
+      els.csvImportInput.value = '';
+    };
+    reader.onerror = () => {
+      showToast('Could not read the selected CSV file.');
+      els.csvImportInput.value = '';
+    };
+    reader.readAsText(file, 'UTF-8');
   }
 
   /* ==========================================================================
@@ -1284,6 +1478,11 @@
       els.toolsModal.classList.add('hidden');
       exportToCSV();
     });
+    els.toolsImportBtn.addEventListener('click', () => {
+      els.toolsModal.classList.add('hidden');
+      els.csvImportInput.click();
+    });
+    els.csvImportInput.addEventListener('change', handleCSVFileSelected);
     els.toolsRestoreSampleBtn.addEventListener('click', () => {
       els.toolsModal.classList.add('hidden');
       restoreSampleLeads();
