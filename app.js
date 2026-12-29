@@ -6,6 +6,7 @@
      ========================================================================== */
 
   const STORAGE_KEY = 'rush_royalties_leads_v1';
+  const SYNC_CONFIG_KEY = 'rush_royalties_sync_config_v1';
 
   const ZONE_SHORE_MAP = {
     Midtown: 'East Shore',
@@ -36,7 +37,16 @@
     'Flexible',
   ];
 
-  const STATUS_ORDER = ['New Lead', 'Quoted', 'Scheduled', 'Completed'];
+  const CORE_STATUS_ORDER = ['New Lead', 'Quoted', 'Scheduled', 'Completed'];
+
+  const OUTREACH_STATUS_ORDER = [
+    'Contacted - Email',
+    'Follow-Up - Aug 2027',
+    'Email Bounced - Call/Form',
+    'Phone / Form Only',
+  ];
+
+  const STATUS_ORDER = [...CORE_STATUS_ORDER, ...OUTREACH_STATUS_ORDER];
 
   const LOT_SIZES = {
     small: { label: 'Small', range: '< 1/4 acre', badge: 'Small (< 1/4 ac)' },
@@ -246,8 +256,19 @@
      State & Persistence
      ========================================================================== */
 
+  const defaultSyncConfig = () => ({
+    csvUrl: '',
+    appsScriptUrl: '',
+    autoSync: true,
+    lastSyncedAt: '',
+    lastSyncMode: 'none',
+    lastSyncError: '',
+  });
+
   const state = {
     leads: [],
+    sync: defaultSyncConfig(),
+    isSyncing: false,
     groupBy: 'zone', // 'zone' | 'day' | 'day-zone'
     statusFilter: 'All',
     shoreFilter: 'All',
@@ -282,6 +303,34 @@
     }
   }
 
+  function loadSyncConfig() {
+    try {
+      const raw = localStorage.getItem(SYNC_CONFIG_KEY);
+      if (!raw) {
+        state.sync = defaultSyncConfig();
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      state.sync = { ...defaultSyncConfig(), ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    } catch {
+      state.sync = defaultSyncConfig();
+    }
+  }
+
+  function persistSyncConfig() {
+    try {
+      localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(state.sync));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function getActiveSyncMode() {
+    if (state.sync.appsScriptUrl && state.sync.appsScriptUrl.trim()) return 'apps-script';
+    if (state.sync.csvUrl && state.sync.csvUrl.trim()) return 'csv';
+    return 'none';
+  }
+
   /* ==========================================================================
      DOM References
      ========================================================================== */
@@ -290,6 +339,7 @@
     routesView: document.getElementById('routesView'),
     formView: document.getElementById('formView'),
     brandHomeBtn: document.getElementById('brandHomeBtn'),
+    headerSyncBtn: document.getElementById('headerSyncBtn'),
     headerNewLeadBtn: document.getElementById('headerNewLeadBtn'),
     headerExportBtn: document.getElementById('headerExportBtn'),
     toolsBtn: document.getElementById('toolsBtn'),
@@ -297,6 +347,9 @@
     navNewLeadBtn: document.getElementById('navNewLeadBtn'),
     navExportBtn: document.getElementById('navExportBtn'),
 
+    kpiTotalCard: document.getElementById('kpiTotalCard'),
+    kpiScheduledCard: document.getElementById('kpiScheduledCard'),
+    kpiCompletedCard: document.getElementById('kpiCompletedCard'),
     kpiTotal: document.getElementById('kpiTotal'),
     kpiValue: document.getElementById('kpiValue'),
     kpiScheduled: document.getElementById('kpiScheduled'),
@@ -312,6 +365,15 @@
     countQuoted: document.getElementById('countQuoted'),
     countScheduled: document.getElementById('countScheduled'),
     countCompleted: document.getElementById('countCompleted'),
+    countContacted: document.getElementById('countContacted'),
+    countFollowUp: document.getElementById('countFollowUp'),
+    countBounced: document.getElementById('countBounced'),
+    countPhoneOnly: document.getElementById('countPhoneOnly'),
+
+    syncStatusBar: document.getElementById('syncStatusBar'),
+    syncStatusText: document.getElementById('syncStatusText'),
+    openSyncSettingsInlineBtn: document.getElementById('openSyncSettingsInlineBtn'),
+
     resultsMeta: document.getElementById('resultsMeta'),
     routeGroups: document.getElementById('routeGroups'),
 
@@ -347,11 +409,25 @@
     toolsModal: document.getElementById('toolsModal'),
     closeToolsBtn: document.getElementById('closeToolsBtn'),
     toolsLeadCount: document.getElementById('toolsLeadCount'),
+    toolsLastSyncedText: document.getElementById('toolsLastSyncedText'),
+    toolsSyncNowBtn: document.getElementById('toolsSyncNowBtn'),
+    toolsSyncSettingsBtn: document.getElementById('toolsSyncSettingsBtn'),
     csvImportInput: document.getElementById('csvImportInput'),
     toolsExportBtn: document.getElementById('toolsExportBtn'),
     toolsImportBtn: document.getElementById('toolsImportBtn'),
     toolsRestoreSampleBtn: document.getElementById('toolsRestoreSampleBtn'),
     toolsClearAllBtn: document.getElementById('toolsClearAllBtn'),
+
+    syncModal: document.getElementById('syncModal'),
+    closeSyncBtn: document.getElementById('closeSyncBtn'),
+    syncCsvUrlInput: document.getElementById('syncCsvUrlInput'),
+    syncAppsScriptUrlInput: document.getElementById('syncAppsScriptUrlInput'),
+    syncAutoToggle: document.getElementById('syncAutoToggle'),
+    syncModeBadge: document.getElementById('syncModeBadge'),
+    syncLastInfo: document.getElementById('syncLastInfo'),
+    saveSyncSettingsBtn: document.getElementById('saveSyncSettingsBtn'),
+    pushAllToSheetBtn: document.getElementById('pushAllToSheetBtn'),
+    clearSyncSettingsBtn: document.getElementById('clearSyncSettingsBtn'),
 
     confirmModal: document.getElementById('confirmModal'),
     confirmTitle: document.getElementById('confirmTitle'),
@@ -384,6 +460,22 @@
     });
   }
 
+  function formatRelativeTime(iso) {
+    if (!iso) return 'Never';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return 'Never';
+    const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+    if (diffSec < 60) return 'just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    return d.toLocaleString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+
   function statusClass(status) {
     switch (status) {
       case 'New Lead':
@@ -394,8 +486,16 @@
         return 'status-scheduled';
       case 'Completed':
         return 'status-completed';
+      case 'Contacted - Email':
+        return 'status-contacted';
+      case 'Follow-Up - Aug 2027':
+        return 'status-followup';
+      case 'Email Bounced - Call/Form':
+        return 'status-bounced';
+      case 'Phone / Form Only':
+        return 'status-phone';
       default:
-        return 'status-new';
+        return 'status-custom';
     }
   }
 
@@ -419,9 +519,19 @@
   }
 
   function nextStatusLabel(status) {
-    const idx = STATUS_ORDER.indexOf(status);
-    if (idx === -1 || idx === STATUS_ORDER.length - 1) return null;
-    return STATUS_ORDER[idx + 1];
+    const coreIdx = CORE_STATUS_ORDER.indexOf(status);
+    if (coreIdx !== -1) {
+      return coreIdx < CORE_STATUS_ORDER.length - 1 ? CORE_STATUS_ORDER[coreIdx + 1] : null;
+    }
+    if (status === 'Email Bounced - Call/Form') return 'Phone / Form Only';
+    if (
+      status === 'Contacted - Email' ||
+      status === 'Phone / Form Only' ||
+      status === 'Follow-Up - Aug 2027'
+    ) {
+      return 'Quoted';
+    }
+    return 'Quoted';
   }
 
   function showToast(message) {
@@ -430,7 +540,7 @@
     els.toast.classList.remove('hidden');
     state.toastTimer = setTimeout(() => {
       els.toast.classList.add('hidden');
-    }, 2400);
+    }, 2600);
   }
 
   function openConfirm({ title, message, confirmText = 'Confirm', onConfirm }) {
@@ -447,6 +557,361 @@
   }
 
   /* ==========================================================================
+     Sync UI & Google Sheet Auto-Sync
+     ========================================================================== */
+
+  function updateSyncStatusUI() {
+    const mode = getActiveSyncMode();
+    const lastText = state.sync.lastSyncedAt ? formatRelativeTime(state.sync.lastSyncedAt) : '';
+
+    els.headerSyncBtn.classList.toggle('is-syncing', state.isSyncing);
+    els.syncStatusBar.classList.remove('is-ok', 'is-error');
+
+    if (state.isSyncing) {
+      els.syncStatusText.textContent = 'Syncing with Google Sheet...';
+    } else if (state.sync.lastSyncError && mode !== 'none') {
+      els.syncStatusBar.classList.add('is-error');
+      els.syncStatusText.textContent = `Offline cache (${state.sync.lastSyncError})`;
+    } else if (mode === 'apps-script') {
+      els.syncStatusBar.classList.add('is-ok');
+      els.syncStatusText.textContent = lastText
+        ? `Two-way Sheet sync • Last synced ${lastText}`
+        : 'Two-way Sheet sync ready • Tap Sync Now';
+    } else if (mode === 'csv') {
+      els.syncStatusBar.classList.add('is-ok');
+      els.syncStatusText.textContent = lastText
+        ? `Sheet CSV sync • Last synced ${lastText}`
+        : 'Sheet CSV sync ready • Tap Sync Now';
+    } else {
+      els.syncStatusText.textContent = lastText
+        ? `Offline cache • Last synced ${lastText}`
+        : 'Offline cache only • Connect Google Sheet for live sync';
+    }
+
+    const summaryText =
+      mode === 'none'
+        ? 'Last synced: Not configured'
+        : `Last synced: ${state.sync.lastSyncedAt ? new Date(state.sync.lastSyncedAt).toLocaleString() : 'Never'}`;
+    if (els.toolsLastSyncedText) els.toolsLastSyncedText.textContent = summaryText;
+    if (els.syncLastInfo) els.syncLastInfo.textContent = summaryText;
+
+    if (els.syncModeBadge) {
+      els.syncModeBadge.classList.remove('is-twoway', 'is-csv');
+      if (mode === 'apps-script') {
+        els.syncModeBadge.textContent = 'Two-Way (Apps Script)';
+        els.syncModeBadge.classList.add('is-twoway');
+      } else if (mode === 'csv') {
+        els.syncModeBadge.textContent = 'Read-Only (CSV)';
+        els.syncModeBadge.classList.add('is-csv');
+      } else {
+        els.syncModeBadge.textContent = 'Offline Only';
+      }
+    }
+
+    if (els.pushAllToSheetBtn) {
+      els.pushAllToSheetBtn.disabled = mode !== 'apps-script';
+      els.pushAllToSheetBtn.style.opacity = mode === 'apps-script' ? '1' : '0.5';
+    }
+  }
+
+  function openSyncModal() {
+    els.syncCsvUrlInput.value = state.sync.csvUrl || '';
+    els.syncAppsScriptUrlInput.value = state.sync.appsScriptUrl || '';
+    els.syncAutoToggle.checked = state.sync.autoSync !== false;
+    updateSyncStatusUI();
+    els.syncModal.classList.remove('hidden');
+  }
+
+  function closeSyncModal() {
+    els.syncModal.classList.add('hidden');
+  }
+
+  function normalizeAddress(addr) {
+    return String(addr || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  }
+
+  function normalizeHeaderKey(key) {
+    return String(key || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+  }
+
+  function pickField(rowObj, aliases) {
+    for (let i = 0; i < aliases.length; i++) {
+      const k = normalizeHeaderKey(aliases[i]);
+      if (rowObj[k] !== undefined && rowObj[k] !== null) {
+        return String(rowObj[k]).trim();
+      }
+    }
+    return '';
+  }
+
+  function mergeExternalRows(rawRowObjects, sourceLabel) {
+    const byAddr = new Map();
+    const byName = new Map();
+
+    state.leads.forEach((lead, idx) => {
+      const normA = normalizeAddress(lead.address);
+      const normN = normalizeAddress(lead.name);
+      if (normA) byAddr.set(normA, idx);
+      if (normN) byName.set(normN, idx);
+    });
+
+    const nowBase = Date.now();
+    const nowIso = new Date(nowBase).toISOString();
+    let added = 0;
+    let updated = 0;
+    const newLeads = [];
+
+    rawRowObjects.forEach((rowObj, i) => {
+      const name = pickField(rowObj, ['Customer Name', 'Name']);
+      const contact = pickField(rowObj, ['Phone or Email', 'Phone / Email', 'Contact']);
+      const address = pickField(rowObj, ['Street Address', 'Address']);
+      const zone = pickField(rowObj, ['Zone', 'Neighborhood / Zone', 'Neighborhood']) || 'Other';
+      const rawShore = pickField(rowObj, ['Shore']);
+      const rawStatus = pickField(rowObj, ['Status']);
+      const notes = pickField(rowObj, ['Notes']);
+      const rawDay = pickField(rowObj, ['Preferred Day', 'Day']);
+      const rawLot = pickField(rowObj, ['Lot Size']).toLowerCase();
+      const rawPrice = pickField(rowObj, ['Final Quote ($)', 'Final Quote', 'Price']);
+
+      if (!name && !address) return;
+
+      const shore =
+        rawShore === 'East Shore' || rawShore === 'West Shore' || rawShore === 'Other'
+          ? rawShore
+          : getShore(zone);
+      const status = rawStatus || 'New Lead';
+
+      const normA = normalizeAddress(address);
+      const normN = normalizeAddress(name);
+      const existingIdx =
+        normA && byAddr.has(normA)
+          ? byAddr.get(normA)
+          : !normA && normN && byName.has(normN)
+          ? byName.get(normN)
+          : undefined;
+
+      if (existingIdx !== undefined) {
+        const existing = state.leads[existingIdx];
+        let changed = false;
+
+        if (name && existing.name !== name) { existing.name = name; changed = true; }
+        if (contact !== undefined && existing.contact !== contact) { existing.contact = contact; changed = true; }
+        if (address && existing.address !== address) { existing.address = address; changed = true; }
+        if (zone && existing.zone !== zone) { existing.zone = zone; changed = true; }
+        if (shore && existing.shore !== shore) { existing.shore = shore; changed = true; }
+        if (status && existing.status !== status) { existing.status = status; changed = true; }
+        if (notes !== undefined && existing.notes !== notes) { existing.notes = notes; changed = true; }
+        if (rawDay && DAY_ORDER.includes(rawDay) && existing.preferredDay !== rawDay) {
+          existing.preferredDay = rawDay;
+          changed = true;
+        }
+        if (rawPrice !== '') {
+          const parsedP = Number(rawPrice.replace(/[^0-9.]/g, ''));
+          if (Number.isFinite(parsedP) && parsedP >= 0 && existing.finalPrice !== parsedP) {
+            existing.finalPrice = parsedP;
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          existing.updatedAt = nowIso;
+          updated++;
+        }
+      } else {
+        const lotSize = LOT_SIZES[rawLot] ? rawLot : 'small';
+        const parsedP = rawPrice ? Number(rawPrice.replace(/[^0-9.]/g, '')) : 0;
+        const finalPrice = Number.isFinite(parsedP) && parsedP >= 0 ? parsedP : 0;
+
+        newLeads.push({
+          id: `${sourceLabel}_${nowBase}_${i}_${Math.random().toString(36).slice(2, 6)}`,
+          name: name || address,
+          contact,
+          address,
+          zone,
+          shore,
+          lotSize,
+          services: [],
+          preferredDay: DAY_ORDER.includes(rawDay) ? rawDay : 'Flexible',
+          status,
+          notes,
+          estimatedPrice: finalPrice,
+          finalPrice,
+          isPriceOverridden: finalPrice > 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        if (normA) byAddr.set(normA, state.leads.length + newLeads.length - 1);
+        added++;
+      }
+    });
+
+    if (newLeads.length > 0) {
+      state.leads = [...state.leads, ...newLeads];
+    }
+
+    if (added > 0 || updated > 0) {
+      persistLeads();
+      renderDashboard();
+    }
+
+    return { added, updated, totalSheetRows: rawRowObjects.length };
+  }
+
+  function csvRowsToObjects(csvText) {
+    const rows = parseCSV(csvText);
+    if (rows.length < 2) return [];
+    const headers = rows[0].map(normalizeHeaderKey);
+    const objs = [];
+    for (let i = 1; i < rows.length; i++) {
+      const cols = rows[i];
+      if (!cols || cols.every((c) => !String(c || '').trim())) continue;
+      const obj = {};
+      headers.forEach((h, idx) => {
+        if (h) obj[h] = cols[idx] !== undefined ? String(cols[idx]).trim() : '';
+      });
+      objs.push(obj);
+    }
+    return objs;
+  }
+
+  function sheetJsonRowsToObjects(rows) {
+    if (!Array.isArray(rows)) return [];
+    return rows.map((row) => {
+      const normalized = {};
+      Object.keys(row || {}).forEach((k) => {
+        normalized[normalizeHeaderKey(k)] = row[k] !== undefined && row[k] !== null ? String(row[k]).trim() : '';
+      });
+      return normalized;
+    });
+  }
+
+  async function syncFromSheet({ silent = false } = {}) {
+    const mode = getActiveSyncMode();
+    if (mode === 'none') {
+      if (!silent) {
+        openSyncModal();
+        showToast('Paste your Google Sheet URL to enable sync.');
+      }
+      return;
+    }
+
+    if (state.isSyncing) return;
+    state.isSyncing = true;
+    state.sync.lastSyncError = '';
+    updateSyncStatusUI();
+
+    try {
+      let rowObjects = [];
+      if (mode === 'apps-script') {
+        const sep = state.sync.appsScriptUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${state.sync.appsScriptUrl}${sep}_t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (!data || !data.ok) throw new Error(data && data.error ? data.error : 'Apps Script error');
+        rowObjects = sheetJsonRowsToObjects(data.rows);
+      } else {
+        const sep = state.sync.csvUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${state.sync.csvUrl}${sep}_t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const csvText = await res.text();
+        rowObjects = csvRowsToObjects(csvText);
+      }
+
+      const result = mergeExternalRows(rowObjects, 'sheet');
+      state.sync.lastSyncedAt = new Date().toISOString();
+      state.sync.lastSyncMode = mode;
+      state.sync.lastSyncError = '';
+      persistSyncConfig();
+      renderDashboard();
+
+      if (!silent) {
+        showToast(
+          `Synced ${result.totalSheetRows} rows (${result.added} added, ${result.updated} updated)`
+        );
+      }
+    } catch (err) {
+      const msg = err && err.message ? err.message : 'Network error';
+      state.sync.lastSyncError = msg;
+      persistSyncConfig();
+      if (!silent) {
+        showToast(`Sync failed — using offline cache (${msg})`);
+      }
+    } finally {
+      state.isSyncing = false;
+      updateSyncStatusUI();
+    }
+  }
+
+  async function pushToSheet(payload) {
+    if (getActiveSyncMode() !== 'apps-script') return;
+    try {
+      const res = await fetch(state.sync.appsScriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data && data.ok) {
+        state.sync.lastSyncedAt = data.updatedAt || new Date().toISOString();
+        state.sync.lastSyncError = '';
+        persistSyncConfig();
+        updateSyncStatusUI();
+      }
+    } catch {
+      state.sync.lastSyncError = 'Push pending';
+      updateSyncStatusUI();
+      showToast('Saved locally — Sheet push pending');
+    }
+  }
+
+  async function pushAllLeadsToSheet() {
+    if (getActiveSyncMode() !== 'apps-script') {
+      showToast('Configure Apps Script Web App URL for two-way sync.');
+      return;
+    }
+    if (state.leads.length === 0) {
+      showToast('No local leads to push.');
+      return;
+    }
+
+    state.isSyncing = true;
+    updateSyncStatusUI();
+    try {
+      const res = await fetch(state.sync.appsScriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'bulk_upsert', leads: state.leads }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (!data || !data.ok) throw new Error(data && data.error ? data.error : 'Push failed');
+      state.sync.lastSyncedAt = data.updatedAt || new Date().toISOString();
+      state.sync.lastSyncError = '';
+      persistSyncConfig();
+      showToast(`Pushed to Sheet (${data.inserted || 0} added, ${data.updated || 0} updated)`);
+    } catch (err) {
+      state.sync.lastSyncError = err && err.message ? err.message : 'Push failed';
+      showToast(`Push failed: ${state.sync.lastSyncError}`);
+    } finally {
+      state.isSyncing = false;
+      updateSyncStatusUI();
+    }
+  }
+
+  /* ==========================================================================
      Navigation & View Switching
      ========================================================================== */
 
@@ -457,6 +922,17 @@
     els.navRoutesBtn.classList.toggle('active', !isForm);
     els.navNewLeadBtn.classList.toggle('active', isForm);
     window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function ensureSelectOption(selectEl, value) {
+    if (!value) return;
+    const exists = Array.from(selectEl.options).some((opt) => opt.value === value);
+    if (!exists) {
+      const opt = document.createElement('option');
+      opt.value = value;
+      opt.textContent = value;
+      selectEl.appendChild(opt);
+    }
   }
 
   function openNewLeadForm() {
@@ -490,6 +966,7 @@
     els.streetAddress.value = lead.address || '';
     els.zoneSelect.value = lead.zone || '';
     els.preferredDay.value = lead.preferredDay || 'Monday';
+    ensureSelectOption(els.leadStatus, lead.status || 'New Lead');
     els.leadStatus.value = lead.status || 'New Lead';
     els.leadNotes.value = lead.notes || '';
 
@@ -546,7 +1023,6 @@
     const serviceKeys = getSelectedServices();
     const lotMeta = LOT_SIZES[lotSize] || LOT_SIZES.small;
 
-    // Update live price hint inside each service card
     Object.keys(SERVICES).forEach((key) => {
       const priceEl = els.leadForm.querySelector(`[data-service-price="${key}"]`);
       if (priceEl) {
@@ -594,17 +1070,67 @@
      ========================================================================== */
 
   function getLeadShore(lead) {
-    if (lead && lead.shore && (lead.shore === 'East Shore' || lead.shore === 'West Shore' || lead.shore === 'Other')) {
+    if (lead && (lead.shore === 'East Shore' || lead.shore === 'West Shore' || lead.shore === 'Other')) {
       return lead.shore;
     }
     return getShore(lead ? lead.zone : '');
+  }
+
+  function setStatusFilter(nextStatus) {
+    state.statusFilter = nextStatus || 'All';
+    syncFilterUI();
+    renderDashboard();
+  }
+
+  function syncFilterUI() {
+    els.statusFilterGroup.querySelectorAll('.filter-chip').forEach((btn) => {
+      const isActive = btn.dataset.status === state.statusFilter;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+
+    const kpiCards = [
+      { el: els.kpiTotalCard, status: 'All' },
+      { el: els.kpiScheduledCard, status: 'Scheduled' },
+      { el: els.kpiCompletedCard, status: 'Completed' },
+    ];
+    kpiCards.forEach(({ el, status }) => {
+      if (!el) return;
+      const isActive = state.statusFilter === status;
+      el.classList.toggle('active', isActive);
+      el.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+  }
+
+  function syncDynamicStatusPills(allLeads) {
+    // Remove previously injected dynamic chips
+    els.statusFilterGroup.querySelectorAll('[data-dynamic-status="true"]').forEach((n) => n.remove());
+
+    const known = new Set(['All', ...STATUS_ORDER]);
+    const customCounts = new Map();
+    allLeads.forEach((lead) => {
+      const st = String(lead.status || 'New Lead').trim();
+      if (!known.has(st)) {
+        customCounts.set(st, (customCounts.get(st) || 0) + 1);
+      }
+    });
+
+    customCounts.forEach((count, st) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'filter-chip filter-chip-outreach';
+      btn.dataset.status = st;
+      btn.dataset.dynamicStatus = 'true';
+      btn.innerHTML = `${escapeHtml(st)} <span class="chip-count">${count}</span>`;
+      els.statusFilterGroup.appendChild(btn);
+    });
   }
 
   function getFilteredLeads() {
     const q = state.searchQuery.trim().toLowerCase();
 
     return state.leads.filter((lead) => {
-      if (state.statusFilter !== 'All' && lead.status !== state.statusFilter) return false;
+      if (state.statusFilter !== 'All' && (lead.status || 'New Lead') !== state.statusFilter) return false;
       const shore = getLeadShore(lead);
       if (state.shoreFilter !== 'All' && shore !== state.shoreFilter) return false;
 
@@ -670,10 +1196,21 @@
   function renderDashboard() {
     const all = state.leads;
     const totalPipeline = sumPrices(all);
-    const scheduledCount = all.filter((l) => l.status === 'Scheduled').length;
-    const completedCount = all.filter((l) => l.status === 'Completed').length;
-    const newCount = all.filter((l) => l.status === 'New Lead').length;
-    const quotedCount = all.filter((l) => l.status === 'Quoted').length;
+
+    const statusCounts = {};
+    all.forEach((l) => {
+      const st = String(l.status || 'New Lead').trim();
+      statusCounts[st] = (statusCounts[st] || 0) + 1;
+    });
+
+    const scheduledCount = statusCounts['Scheduled'] || 0;
+    const completedCount = statusCounts['Completed'] || 0;
+    const newCount = statusCounts['New Lead'] || 0;
+    const quotedCount = statusCounts['Quoted'] || 0;
+    const contactedCount = statusCounts['Contacted - Email'] || 0;
+    const followUpCount = statusCounts['Follow-Up - Aug 2027'] || 0;
+    const bouncedCount = statusCounts['Email Bounced - Call/Form'] || 0;
+    const phoneOnlyCount = statusCounts['Phone / Form Only'] || 0;
 
     els.kpiTotal.textContent = String(all.length);
     els.kpiValue.textContent = formatCurrency(totalPipeline);
@@ -685,6 +1222,15 @@
     els.countQuoted.textContent = String(quotedCount);
     els.countScheduled.textContent = String(scheduledCount);
     els.countCompleted.textContent = String(completedCount);
+    if (els.countContacted) els.countContacted.textContent = String(contactedCount);
+    if (els.countFollowUp) els.countFollowUp.textContent = String(followUpCount);
+    if (els.countBounced) els.countBounced.textContent = String(bouncedCount);
+    if (els.countPhoneOnly) els.countPhoneOnly.textContent = String(phoneOnlyCount);
+
+    syncDynamicStatusPills(all);
+    syncFilterUI();
+    updateSyncStatusUI();
+
     els.toolsLeadCount.textContent = String(all.length);
 
     const filtered = getFilteredLeads();
@@ -695,9 +1241,10 @@
       els.routeGroups.innerHTML = `
         <div class="empty-state">
           <h3>No leads saved yet</h3>
-          <p>Add your first Rush Royalties LLC customer lead or reload the sample Harrisburg leads to test routing.</p>
+          <p>Connect your Google Sheet, import a CSV, or add your first Rush Royalties LLC customer lead.</p>
           <div class="empty-actions">
             <button type="button" class="btn btn-gold" data-action="new-lead">+ Add New Lead</button>
+            <button type="button" class="btn btn-outline-light" data-action="open-sync">Connect Google Sheet</button>
             <button type="button" class="btn btn-outline-light" data-action="restore-sample">Load Sample Leads</button>
           </div>
         </div>`;
@@ -717,7 +1264,8 @@
       return;
     }
 
-    els.resultsMeta.innerHTML = `<span>Showing <strong>${filtered.length}</strong> of ${all.length} leads</span><span>Filtered total: <strong>${formatCurrency(filteredValue)}</strong></span>`;
+    const filterLabel = state.statusFilter === 'All' ? '' : ` &bull; Filter: <strong>${escapeHtml(state.statusFilter)}</strong>`;
+    els.resultsMeta.innerHTML = `<span>Showing <strong>${filtered.length}</strong> of ${all.length} leads${filterLabel}</span><span>Filtered total: <strong>${formatCurrency(filteredValue)}</strong></span>`;
 
     if (state.groupBy === 'zone') {
       const groups = groupLeadsBy(filtered, (l) => l.zone || 'Other', sortByZone);
@@ -746,7 +1294,7 @@
       els.routeGroups.innerHTML = groups
         .map(([day, items]) => {
           const countLabel = items.length === 1 ? '1 stop' : `${items.length} stops`;
-          const shores = Array.from(new Set(items.map((l) => getShore(l.zone))));
+          const shores = Array.from(new Set(items.map((l) => getLeadShore(l))));
           const shoreTags = shores
             .map((s) => `<span class="shore-tag ${shoreClass(s)}">${escapeHtml(s)}</span>`)
             .join('');
@@ -810,7 +1358,8 @@
     const contactHref = buildContactHref(lead.contact);
     const encodedAddress = encodeURIComponent(lead.address || '');
     const mapsUrl = `https://maps.apple.com/?q=${encodedAddress}`;
-    const nextStatus = nextStatusLabel(lead.status);
+    const currentStatus = lead.status || 'New Lead';
+    const nextStatus = nextStatusLabel(currentStatus);
     const hasServices = Array.isArray(lead.services) && lead.services.length > 0;
     const isUnquoted = !hasServices && !(Number(lead.finalPrice) > 0) && !lead.isPriceOverridden;
 
@@ -820,9 +1369,16 @@
           .join('')
       : '';
 
-    const statusOptions = STATUS_ORDER.map(
-      (st) => `<option value="${escapeHtml(st)}"${lead.status === st ? ' selected' : ''}>${escapeHtml(st)}</option>`
+    const coreOptions = CORE_STATUS_ORDER.map(
+      (st) => `<option value="${escapeHtml(st)}"${currentStatus === st ? ' selected' : ''}>${escapeHtml(st)}</option>`
     ).join('');
+    const outreachOptions = OUTREACH_STATUS_ORDER.map(
+      (st) => `<option value="${escapeHtml(st)}"${currentStatus === st ? ' selected' : ''}>${escapeHtml(st)}</option>`
+    ).join('');
+    const customOption =
+      !STATUS_ORDER.includes(currentStatus)
+        ? `<option value="${escapeHtml(currentStatus)}" selected>${escapeHtml(currentStatus)}</option>`
+        : '';
 
     const contactHtml = lead.contact
       ? contactHref
@@ -837,7 +1393,7 @@
       : '';
 
     return `
-      <article class="lead-card${lead.status === 'Completed' ? ' is-completed' : ''}" data-lead-id="${escapeHtml(lead.id)}">
+      <article class="lead-card${currentStatus === 'Completed' ? ' is-completed' : ''}" data-lead-id="${escapeHtml(lead.id)}">
         <div class="lead-top">
           <div class="lead-identity">
             <h3 class="lead-name">${escapeHtml(lead.name)}</h3>
@@ -850,8 +1406,8 @@
         </div>
 
         <div class="lead-badges">
-          <span class="status-badge ${statusClass(lead.status)}">${lead.status === 'Completed' ? '&#10003; ' : ''}${escapeHtml(lead.status)}</span>
-          <span class="meta-pill">${escapeHtml(lead.preferredDay)}</span>
+          <span class="status-badge ${statusClass(currentStatus)}">${currentStatus === 'Completed' ? '&#10003; ' : ''}${escapeHtml(currentStatus)}</span>
+          <span class="meta-pill">${escapeHtml(lead.preferredDay || 'Flexible')}</span>
           ${hasServices ? `<span class="meta-pill">${escapeHtml(lotMeta.badge)}</span>` : ''}
           <span class="shore-tag ${shoreClass(shore)}">${escapeHtml(shore)}</span>
         </div>
@@ -871,7 +1427,9 @@
         <div class="lead-actions">
           <div class="status-control-row"${nextStatus ? '' : ' style="grid-template-columns:1fr"'}>
             <select class="status-select" aria-label="Status for ${escapeHtml(lead.name)}" data-action="change-status" data-id="${escapeHtml(lead.id)}">
-              ${statusOptions}
+              <optgroup label="Core Pipeline">${coreOptions}</optgroup>
+              <optgroup label="Outreach">${outreachOptions}</optgroup>
+              ${customOption}
             </select>
             ${advanceBtnHtml}
           </div>
@@ -968,7 +1526,7 @@
         lead.contact,
         lead.address,
         lead.zone,
-        getShore(lead.zone),
+        getLeadShore(lead),
         `${lotMeta.label} (${lotMeta.range})`,
         serviceLabels,
         lead.preferredDay,
@@ -982,7 +1540,6 @@
         .join(',');
     });
 
-    // UTF-8 BOM helps spreadsheet apps open special characters cleanly
     const csvContent = '\uFEFF' + [headers.map(csvCell).join(','), ...rows].join('\r\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -1000,25 +1557,8 @@
   }
 
   /* ==========================================================================
-     CSV Import (Exact 7-column Harrisburg Commercial Leads format)
+     CSV Import (Flexible header mapping; preserves all outreach statuses)
      ========================================================================== */
-
-  const EXPECTED_IMPORT_HEADERS = [
-    'Customer Name',
-    'Phone or Email',
-    'Street Address',
-    'Zone',
-    'Shore',
-    'Status',
-    'Notes',
-  ];
-
-  function normalizeAddress(addr) {
-    return String(addr || '')
-      .trim()
-      .toLowerCase()
-      .replace(/\s+/g, ' ');
-  }
 
   function parseCSV(text) {
     const input = String(text || '').replace(/^\uFEFF/, '');
@@ -1070,94 +1610,26 @@
   }
 
   function importLeadsFromCSVText(csvText) {
-    const rows = parseCSV(csvText);
-    if (rows.length === 0) {
-      showToast('CSV file is empty.');
-      return { added: 0, skipped: 0, error: 'empty' };
-    }
-
-    const header = rows[0].map((col) => col.trim());
-    const headerMatches =
-      header.length === EXPECTED_IMPORT_HEADERS.length &&
-      EXPECTED_IMPORT_HEADERS.every((expected, idx) => header[idx] === expected);
-
-    if (!headerMatches) {
-      showToast('CSV headers must match the 7 required columns.');
-      return { added: 0, skipped: 0, error: 'header_mismatch' };
-    }
-
-    const existingAddresses = new Set(
-      state.leads.map((lead) => normalizeAddress(lead.address)).filter(Boolean)
-    );
-
-    const newLeads = [];
-    let skipped = 0;
-    const nowBase = Date.now();
-    const nowIso = new Date(nowBase).toISOString();
-
-    for (let i = 1; i < rows.length; i++) {
-      const cols = rows[i];
-      if (!cols || cols.every((c) => !String(c || '').trim())) continue;
-
-      const name = (cols[0] || '').trim();
-      const contact = (cols[1] || '').trim();
-      const address = (cols[2] || '').trim();
-      const zone = (cols[3] || '').trim() || 'Other';
-      const rawShore = (cols[4] || '').trim();
-      const rawStatus = (cols[5] || '').trim();
-      const notes = (cols[6] || '').trim();
-
-      if (!name || !address) {
-        skipped++;
-        continue;
-      }
-
-      const normAddr = normalizeAddress(address);
-      if (existingAddresses.has(normAddr)) {
-        skipped++;
-        continue;
-      }
-      existingAddresses.add(normAddr);
-
-      const shore =
-        rawShore === 'East Shore' || rawShore === 'West Shore' || rawShore === 'Other'
-          ? rawShore
-          : getShore(zone);
-      const status = STATUS_ORDER.includes(rawStatus) ? rawStatus : 'New Lead';
-
-      newLeads.push({
-        id: `csv_${nowBase}_${i}_${Math.random().toString(36).slice(2, 6)}`,
-        name,
-        contact,
-        address,
-        zone,
-        shore,
-        lotSize: 'small',
-        services: [],
-        preferredDay: 'Flexible',
-        status,
-        notes,
-        estimatedPrice: 0,
-        finalPrice: 0,
-        isPriceOverridden: false,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      });
-    }
-
-    if (newLeads.length > 0) {
-      state.leads = [...state.leads, ...newLeads];
-      persistLeads();
-      renderDashboard();
-      const dupMsg = skipped > 0 ? ` (${skipped} duplicate${skipped === 1 ? '' : 's'} skipped)` : '';
-      showToast(`Imported ${newLeads.length} lead${newLeads.length === 1 ? '' : 's'}${dupMsg}`);
-    } else if (skipped > 0) {
-      showToast(`No new leads — ${skipped} duplicate${skipped === 1 ? '' : 's'} skipped`);
-    } else {
+    const rowObjects = csvRowsToObjects(csvText);
+    if (rowObjects.length === 0) {
       showToast('No lead rows found in CSV.');
+      return { added: 0, updated: 0, error: 'empty' };
     }
 
-    return { added: newLeads.length, skipped, error: null };
+    const firstKeys = Object.keys(rowObjects[0]);
+    const hasName = firstKeys.some((k) => k === 'customer name' || k === 'name');
+    const hasAddr = firstKeys.some((k) => k === 'street address' || k === 'address');
+
+    if (!hasName && !hasAddr) {
+      showToast('CSV must include Customer Name and Street Address columns.');
+      return { added: 0, updated: 0, error: 'header_mismatch' };
+    }
+
+    const result = mergeExternalRows(rowObjects, 'csv');
+    showToast(
+      `Imported CSV: ${result.added} added, ${result.updated} updated`
+    );
+    return { ...result, error: null };
   }
 
   function handleCSVFileSelected(e) {
@@ -1227,16 +1699,19 @@
     const finalPrice = Number.isFinite(parsedFinal) && parsedFinal >= 0 ? Math.round(parsedFinal * 100) / 100 : estimatedPrice;
     const isPriceOverridden = state.isPriceOverridden && finalPrice !== estimatedPrice;
     const nowIso = new Date().toISOString();
+    const shore = getShore(zone);
 
     if (state.editingId) {
       const idx = state.leads.findIndex((l) => l.id === state.editingId);
+      let updatedLead = null;
       if (idx !== -1) {
-        state.leads[idx] = {
+        updatedLead = {
           ...state.leads[idx],
           name,
           contact,
           address,
           zone,
+          shore,
           lotSize,
           services,
           preferredDay,
@@ -1247,11 +1722,13 @@
           isPriceOverridden,
           updatedAt: nowIso,
         };
+        state.leads[idx] = updatedLead;
       }
       persistLeads();
       renderDashboard();
       showView('routes');
       showToast(`Updated ${name}`);
+      if (updatedLead) pushToSheet({ action: 'upsert', lead: updatedLead });
     } else {
       const newLead = {
         id: `lead_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1259,6 +1736,7 @@
         contact,
         address,
         zone,
+        shore,
         lotSize,
         services,
         preferredDay,
@@ -1275,17 +1753,22 @@
       renderDashboard();
       showView('routes');
       showToast(`Saved ${name} (${formatCurrency(finalPrice)})`);
+      pushToSheet({ action: 'upsert', lead: newLead });
     }
   }
 
   function updateLeadStatus(id, newStatus) {
     const lead = state.leads.find((l) => l.id === id);
-    if (!lead || !STATUS_ORDER.includes(newStatus)) return;
+    if (!lead || !newStatus) return;
     lead.status = newStatus;
     lead.updatedAt = new Date().toISOString();
     persistLeads();
     renderDashboard();
     showToast(`${lead.name} → ${newStatus}`);
+    pushToSheet({
+      action: 'status',
+      lead: { name: lead.name, address: lead.address, status: lead.status, notes: lead.notes },
+    });
   }
 
   function deleteLead(id) {
@@ -1300,6 +1783,7 @@
         persistLeads();
         renderDashboard();
         showToast(`Deleted ${lead.name}`);
+        pushToSheet({ action: 'delete', lead: { name: lead.name, address: lead.address } });
       },
     });
   }
@@ -1339,10 +1823,22 @@
   function bindEvents() {
     els.brandHomeBtn.addEventListener('click', () => showView('routes'));
     els.navRoutesBtn.addEventListener('click', () => showView('routes'));
+    els.headerSyncBtn.addEventListener('click', () => syncFromSheet({ silent: false }));
     els.headerNewLeadBtn.addEventListener('click', openNewLeadForm);
     els.navNewLeadBtn.addEventListener('click', openNewLeadForm);
     els.headerExportBtn.addEventListener('click', exportToCSV);
     els.navExportBtn.addEventListener('click', exportToCSV);
+
+    els.openSyncSettingsInlineBtn.addEventListener('click', openSyncModal);
+
+    // Clickable KPI stat cards
+    [els.kpiTotalCard, els.kpiScheduledCard, els.kpiCompletedCard].forEach((card) => {
+      if (!card) return;
+      card.addEventListener('click', () => {
+        const targetStatus = card.dataset.kpiStatus || 'All';
+        setStatusFilter(targetStatus);
+      });
+    });
 
     els.cancelFormBtn.addEventListener('click', () => showView('routes'));
     els.cancelFormBtnSecondary.addEventListener('click', () => showView('routes'));
@@ -1378,11 +1874,7 @@
     els.statusFilterGroup.addEventListener('click', (e) => {
       const btn = e.target.closest('[data-status]');
       if (!btn) return;
-      state.statusFilter = btn.dataset.status;
-      els.statusFilterGroup.querySelectorAll('.filter-chip').forEach((b) => {
-        b.classList.toggle('active', b === btn);
-      });
-      renderDashboard();
+      setStatusFilter(btn.dataset.status);
     });
 
     // Shore filter chips
@@ -1419,24 +1911,22 @@
         if (next) updateLeadStatus(id, next);
       } else if (action === 'new-lead') {
         openNewLeadForm();
+      } else if (action === 'open-sync') {
+        openSyncModal();
       } else if (action === 'restore-sample') {
         state.leads = createSampleLeads();
         persistLeads();
         renderDashboard();
         showToast('Sample Harrisburg leads loaded.');
       } else if (action === 'clear-filters') {
-        state.statusFilter = 'All';
         state.shoreFilter = 'All';
         state.searchQuery = '';
         els.searchInput.value = '';
         els.clearSearchBtn.classList.add('hidden');
-        els.statusFilterGroup.querySelectorAll('.filter-chip').forEach((b) => {
-          b.classList.toggle('active', b.dataset.status === 'All');
-        });
         els.shoreFilterGroup.querySelectorAll('.shore-chip').forEach((b) => {
           b.classList.toggle('active', b.dataset.shore === 'All');
         });
-        renderDashboard();
+        setStatusFilter('All');
       }
     });
 
@@ -1468,11 +1958,20 @@
     // Tools modal
     els.toolsBtn.addEventListener('click', () => {
       els.toolsLeadCount.textContent = String(state.leads.length);
+      updateSyncStatusUI();
       els.toolsModal.classList.remove('hidden');
     });
     els.closeToolsBtn.addEventListener('click', () => els.toolsModal.classList.add('hidden'));
     els.toolsModal.addEventListener('click', (e) => {
       if (e.target === els.toolsModal) els.toolsModal.classList.add('hidden');
+    });
+    els.toolsSyncNowBtn.addEventListener('click', () => {
+      els.toolsModal.classList.add('hidden');
+      syncFromSheet({ silent: false });
+    });
+    els.toolsSyncSettingsBtn.addEventListener('click', () => {
+      els.toolsModal.classList.add('hidden');
+      openSyncModal();
     });
     els.toolsExportBtn.addEventListener('click', () => {
       els.toolsModal.classList.add('hidden');
@@ -1492,6 +1991,43 @@
       clearAllLeads();
     });
 
+    // Sync settings modal
+    els.closeSyncBtn.addEventListener('click', closeSyncModal);
+    els.syncModal.addEventListener('click', (e) => {
+      if (e.target === els.syncModal) closeSyncModal();
+    });
+    els.saveSyncSettingsBtn.addEventListener('click', () => {
+      state.sync.csvUrl = els.syncCsvUrlInput.value.trim();
+      state.sync.appsScriptUrl = els.syncAppsScriptUrlInput.value.trim();
+      state.sync.autoSync = els.syncAutoToggle.checked;
+      state.sync.lastSyncError = '';
+      persistSyncConfig();
+      closeSyncModal();
+      updateSyncStatusUI();
+      if (getActiveSyncMode() !== 'none') {
+        syncFromSheet({ silent: false });
+      } else {
+        showToast('Sync settings saved (offline only).');
+      }
+    });
+    els.pushAllToSheetBtn.addEventListener('click', () => {
+      pushAllLeadsToSheet();
+    });
+    els.clearSyncSettingsBtn.addEventListener('click', () => {
+      openConfirm({
+        title: 'Clear sync URLs?',
+        message: 'Remove the saved Google Sheet CSV and Apps Script URLs from this device? Local leads remain untouched.',
+        confirmText: 'Clear URLs',
+        onConfirm: () => {
+          state.sync = defaultSyncConfig();
+          persistSyncConfig();
+          closeSyncModal();
+          updateSyncStatusUI();
+          showToast('Sync URLs cleared.');
+        },
+      });
+    });
+
     // Confirm modal
     els.confirmCancelBtn.addEventListener('click', closeConfirm);
     els.confirmModal.addEventListener('click', (e) => {
@@ -1507,6 +2043,7 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         els.toolsModal.classList.add('hidden');
+        closeSyncModal();
         closeConfirm();
       }
     });
@@ -1521,7 +2058,11 @@
     if (window.location.protocol !== 'https:' && window.location.protocol !== 'http:') return;
 
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg && typeof reg.update === 'function') {
+          reg.update().catch(() => {});
+        }
+      }).catch(() => {
         // Silently ignore registration issues on unsupported/restricted origins
       });
     });
@@ -1532,8 +2073,14 @@
      ========================================================================== */
 
   loadLeads();
+  loadSyncConfig();
   bindEvents();
   updateQuoteUI(true);
   renderDashboard();
   registerServiceWorker();
+
+  // Auto-sync on launch when a Google Sheet URL is configured
+  if (state.sync.autoSync !== false && getActiveSyncMode() !== 'none') {
+    syncFromSheet({ silent: true });
+  }
 })();

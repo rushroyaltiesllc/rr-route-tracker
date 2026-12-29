@@ -1601,3 +1601,291 @@ textarea:focus-visible {
     top: 90px;
   }
 }
+
+
+/* ==========================================================================
+   v3 Patch: Clickable KPI Filter Cards, Outreach Pills & Google Sheet Sync
+   ========================================================================== */
+
+.kpi-filter-btn {
+  text-align: left;
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease, background-color 0.14s ease;
+}
+
+.kpi-filter-btn:hover {
+  border-color: var(--gold-border);
+  background-color: var(--black-soft);
+}
+
+.kpi-filter-btn:active {
+  transform: scale(0.985);
+}
+
+.kpi-filter-btn.active {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(242, 193, 46, 0.35);
+}
+
+.kpi-filter-btn.active .kpi-label {
+  color: var(--gold);
+}
+
+.kpi-card-done.kpi-filter-btn.active {
+  border-color: #86EFAC;
+  box-shadow: 0 0 0 2px rgba(134, 239, 172, 0.35);
+}
+
+.kpi-card-done.kpi-filter-btn.active .kpi-label {
+  color: #86EFAC;
+}
+
+.kpi-filter-btn::after {
+  content: "Filter";
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  font-size: 0.62rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9CA3AF;
+  opacity: 0.85;
+}
+
+.kpi-filter-btn.active::after {
+  content: "Active";
+  color: var(--gold);
+  opacity: 1;
+}
+
+.kpi-card-done.kpi-filter-btn.active::after {
+  color: #86EFAC;
+}
+
+/* Header Sync Button */
+.sync-header-btn {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 0.84rem;
+}
+
+.sync-header-btn .sync-label {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .sync-header-btn .sync-label {
+    display: inline;
+  }
+}
+
+.sync-header-btn.is-syncing .sync-icon {
+  animation: rr-spin 0.85s linear infinite;
+}
+
+@keyframes rr-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* Sync Status Bar below controls */
+.sync-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 2px 8px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  background-color: var(--black-elevated);
+  border: 1px solid var(--border-dark);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #D4D4DC;
+}
+
+.sync-status-bar.is-ok {
+  border-color: rgba(242, 193, 46, 0.45);
+}
+
+.sync-status-bar.is-error {
+  border-color: var(--danger);
+  color: #FCA5A5;
+}
+
+.sync-settings-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--gold);
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Keep all status filter pills clearly visible on larger screens */
+@media (min-width: 768px) {
+  .filters-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .chip-scroll {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+.filter-chip-outreach {
+  border-color: #52525B;
+}
+
+.filter-chip-outreach.active {
+  background-color: var(--black);
+  color: var(--gold);
+  border-color: var(--gold-border);
+}
+
+/* Outreach Status Badges (High-contrast outdoor readable) */
+.status-contacted {
+  background-color: #EEF2FF;
+  color: #1E3A8A;
+  border: 1.5px solid #1E3A8A;
+}
+
+.status-followup {
+  background-color: #FEF3C7;
+  color: #92400E;
+  border: 1.5px solid #B45309;
+}
+
+.status-bounced {
+  background-color: #FEE2E2;
+  color: #991B1B;
+  border: 1.5px solid #B91C1C;
+}
+
+.status-phone {
+  background-color: #F4F4F5;
+  color: #18181B;
+  border: 1.5px solid #52525B;
+}
+
+.status-custom {
+  background-color: var(--gold-tint);
+  color: var(--black);
+  border: 1.5px solid var(--gold-border);
+}
+
+/* Sync Settings Modal */
+.modal-sheet-md {
+  max-width: 500px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.modal-sync-summary {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  background-color: var(--off-white);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.sync-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sync-mode-label {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.sync-mode-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background-color: var(--off-white);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+}
+
+.sync-mode-badge.is-twoway {
+  background-color: var(--green-done);
+  color: var(--white);
+  border-color: var(--green-done-border);
+}
+
+.sync-mode-badge.is-csv {
+  background-color: var(--gold);
+  color: var(--black);
+  border-color: var(--black);
+}
+
+.sync-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sync-field label {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.sync-opt {
+  font-weight: 600;
+  color: var(--ink-secondary);
+  font-size: 0.76rem;
+}
+
+.sync-field input[type="url"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--ink);
+  background-color: var(--white);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sync-help {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.sync-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sync-checkbox-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--black);
+}

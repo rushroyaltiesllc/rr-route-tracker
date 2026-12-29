@@ -9,9 +9,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="RR Tracker">
   <link rel="manifest" href="manifest.json">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
-  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
-  <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
   <title>Rush Royalties LLC — Lead &amp; Route Tracker</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -34,6 +34,13 @@
         </button>
 
         <div class="header-actions">
+          <button type="button" class="btn btn-outline-light sync-header-btn" id="headerSyncBtn" aria-label="Sync with Google Sheet">
+            <svg class="sync-icon" viewBox="0 0 20 20" width="17" height="17" fill="none" aria-hidden="true">
+              <path d="M16.5 10a6.5 6.5 0 11-1.9-4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+              <path d="M16.5 3.5V7H13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span class="sync-label">Sync Now</span>
+          </button>
           <button type="button" class="btn btn-gold header-desktop-only" id="headerNewLeadBtn">
             <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
             <span>New Lead</span>
@@ -58,22 +65,22 @@
       <section id="routesView" class="view active" aria-label="Routes and saved leads">
         <!-- KPI Summary Strip -->
         <div class="kpi-grid" aria-label="Lead summary">
-          <div class="kpi-card">
+          <button type="button" class="kpi-card kpi-filter-btn active" id="kpiTotalCard" data-kpi-status="All" aria-pressed="true">
             <span class="kpi-label">Total Leads</span>
             <span class="kpi-value" id="kpiTotal">0</span>
-          </div>
+          </button>
           <div class="kpi-card kpi-card-gold">
             <span class="kpi-label">Pipeline Value</span>
             <span class="kpi-value" id="kpiValue">$0</span>
           </div>
-          <div class="kpi-card">
+          <button type="button" class="kpi-card kpi-filter-btn" id="kpiScheduledCard" data-kpi-status="Scheduled" aria-pressed="false">
             <span class="kpi-label">Scheduled</span>
             <span class="kpi-value" id="kpiScheduled">0</span>
-          </div>
-          <div class="kpi-card kpi-card-done">
+          </button>
+          <button type="button" class="kpi-card kpi-card-done kpi-filter-btn" id="kpiCompletedCard" data-kpi-status="Completed" aria-pressed="false">
             <span class="kpi-label">Completed</span>
             <span class="kpi-value" id="kpiCompleted">0</span>
-          </div>
+          </button>
         </div>
 
         <!-- Controls Panel -->
@@ -102,6 +109,10 @@
               <button type="button" class="filter-chip" data-status="Quoted">Quoted <span class="chip-count" id="countQuoted">0</span></button>
               <button type="button" class="filter-chip" data-status="Scheduled">Scheduled <span class="chip-count" id="countScheduled">0</span></button>
               <button type="button" class="filter-chip" data-status="Completed">Completed <span class="chip-count" id="countCompleted">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Contacted - Email">Contacted - Email <span class="chip-count" id="countContacted">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Follow-Up - Aug 2027">Follow-Up - Aug 2027 <span class="chip-count" id="countFollowUp">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Email Bounced - Call/Form">Email Bounced - Call/Form <span class="chip-count" id="countBounced">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Phone / Form Only">Phone / Form Only <span class="chip-count" id="countPhoneOnly">0</span></button>
             </div>
 
             <div class="shore-toggle" role="group" aria-label="Filter by shore" id="shoreFilterGroup">
@@ -110,6 +121,12 @@
               <button type="button" class="shore-chip" data-shore="West Shore">West Shore</button>
             </div>
           </div>
+        </div>
+
+        <!-- Sync Status Line -->
+        <div class="sync-status-bar" id="syncStatusBar">
+          <span class="sync-status-text" id="syncStatusText">Offline cache &bull; Not synced yet</span>
+          <button type="button" class="sync-settings-link" id="openSyncSettingsInlineBtn">Sync Settings</button>
         </div>
 
         <!-- Results Meta Line -->
@@ -298,10 +315,18 @@
                   <div class="field">
                     <label for="leadStatus">Status</label>
                     <select id="leadStatus" name="leadStatus">
-                      <option value="New Lead">New Lead</option>
-                      <option value="Quoted">Quoted</option>
-                      <option value="Scheduled">Scheduled</option>
-                      <option value="Completed">Completed</option>
+                      <optgroup label="Core Pipeline">
+                        <option value="New Lead">New Lead</option>
+                        <option value="Quoted">Quoted</option>
+                        <option value="Scheduled">Scheduled</option>
+                        <option value="Completed">Completed</option>
+                      </optgroup>
+                      <optgroup label="Outreach">
+                        <option value="Contacted - Email">Contacted - Email</option>
+                        <option value="Follow-Up - Aug 2027">Follow-Up - Aug 2027</option>
+                        <option value="Email Bounced - Call/Form">Email Bounced - Call/Form</option>
+                        <option value="Phone / Form Only">Phone / Form Only</option>
+                      </optgroup>
                     </select>
                   </div>
                 </div>
@@ -383,13 +408,57 @@
         <h2 id="toolsModalTitle">Data &amp; Tools</h2>
         <button type="button" class="icon-btn icon-btn-dark" id="closeToolsBtn" aria-label="Close tools menu">&times;</button>
       </div>
-      <p class="modal-note">All leads are saved directly on this device using <code>localStorage</code> (<strong id="toolsLeadCount">0</strong> leads stored). Import <code>harrisburg_commercial_leads.csv</code> (duplicates skipped) or export a CSV anytime for Google Sheets.</p>
+      <p class="modal-note">All leads are cached on this device using <code>localStorage</code> (<strong id="toolsLeadCount">0</strong> leads stored). Connect a Google Sheet for live sync, or import/export CSV anytime.</p>
+      <p class="modal-sync-summary" id="toolsLastSyncedText">Last synced: Not configured</p>
       <input type="file" id="csvImportInput" accept=".csv,text/csv" class="hidden" aria-label="Import leads CSV file">
       <div class="modal-actions">
-        <button type="button" class="btn btn-gold btn-block" id="toolsExportBtn">Export All Leads to CSV</button>
+        <button type="button" class="btn btn-gold btn-block" id="toolsSyncNowBtn">Sync Now from Google Sheet</button>
+        <button type="button" class="btn btn-white-outline btn-block" id="toolsSyncSettingsBtn">Google Sheet Sync Settings</button>
+        <button type="button" class="btn btn-white-outline btn-block" id="toolsExportBtn">Export All Leads to CSV</button>
         <button type="button" class="btn btn-white-outline btn-block" id="toolsImportBtn">Import CSV</button>
         <button type="button" class="btn btn-white-outline btn-block" id="toolsRestoreSampleBtn">Restore Sample Harrisburg Leads</button>
         <button type="button" class="btn btn-danger-outline btn-block" id="toolsClearAllBtn">Clear All Leads</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Google Sheet Sync Settings Modal -->
+  <div class="modal-backdrop hidden" id="syncModal" role="dialog" aria-modal="true" aria-labelledby="syncModalTitle">
+    <div class="modal-sheet modal-sheet-md">
+      <div class="modal-head">
+        <h2 id="syncModalTitle">Google Sheet Sync</h2>
+        <button type="button" class="icon-btn icon-btn-dark" id="closeSyncBtn" aria-label="Close sync settings">&times;</button>
+      </div>
+      <p class="modal-note">URLs are stored privately in <code>localStorage</code> on this device only (never committed to GitHub).</p>
+
+      <div class="sync-mode-row">
+        <span class="sync-mode-label">Active Mode:</span>
+        <span class="sync-mode-badge" id="syncModeBadge">Offline Only</span>
+      </div>
+
+      <div class="sync-field">
+        <label for="syncCsvUrlInput">Published CSV URL <span class="sync-opt">(Read-Only Auto-Sync)</span></label>
+        <input type="url" id="syncCsvUrlInput" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" autocomplete="off" spellcheck="false">
+        <span class="sync-help">In Google Sheets: <strong>File &rarr; Share &rarr; Publish to web &rarr; Comma-separated values (.csv)</strong>.</span>
+      </div>
+
+      <div class="sync-field">
+        <label for="syncAppsScriptUrlInput">Apps Script Web App URL <span class="sync-opt">(Optional Two-Way Sync)</span></label>
+        <input type="url" id="syncAppsScriptUrlInput" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" spellcheck="false">
+        <span class="sync-help">Deploy <code>Code.gs</code> as a Web App to pull &amp; write edits back to the Sheet.</span>
+      </div>
+
+      <label class="sync-checkbox-row">
+        <input type="checkbox" id="syncAutoToggle" checked>
+        <span>Auto-sync when app opens</span>
+      </label>
+
+      <p class="modal-sync-summary" id="syncLastInfo">Last synced: Never</p>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-gold btn-block" id="saveSyncSettingsBtn">Save &amp; Sync Now</button>
+        <button type="button" class="btn btn-white-outline btn-block" id="pushAllToSheetBtn">Push All Local Leads to Sheet</button>
+        <button type="button" class="btn btn-danger-outline btn-block" id="clearSyncSettingsBtn">Clear Saved Sync URLs</button>
       </div>
     </div>
   </div>
