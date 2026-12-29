@@ -44,6 +44,8 @@
     'Follow-Up - Aug 2027',
     'Email Bounced - Call/Form',
     'Phone / Form Only',
+    'Not a Fit',
+    'Declined - Do Not Follow Up',
   ];
 
   const STATUS_ORDER = [...CORE_STATUS_ORDER, ...OUTREACH_STATUS_ORDER];
@@ -369,6 +371,8 @@
     countFollowUp: document.getElementById('countFollowUp'),
     countBounced: document.getElementById('countBounced'),
     countPhoneOnly: document.getElementById('countPhoneOnly'),
+    countNotFit: document.getElementById('countNotFit'),
+    countDeclined: document.getElementById('countDeclined'),
 
     syncStatusBar: document.getElementById('syncStatusBar'),
     syncStatusText: document.getElementById('syncStatusText'),
@@ -494,6 +498,10 @@
         return 'status-bounced';
       case 'Phone / Form Only':
         return 'status-phone';
+      case 'Not a Fit':
+        return 'status-notfit';
+      case 'Declined - Do Not Follow Up':
+        return 'status-declined';
       default:
         return 'status-custom';
     }
@@ -524,6 +532,9 @@
       return coreIdx < CORE_STATUS_ORDER.length - 1 ? CORE_STATUS_ORDER[coreIdx + 1] : null;
     }
     if (status === 'Email Bounced - Call/Form') return 'Phone / Form Only';
+    if (status === 'Not a Fit' || status === 'Declined - Do Not Follow Up') {
+      return null;
+    }
     if (
       status === 'Contacted - Email' ||
       status === 'Phone / Form Only' ||
@@ -692,7 +703,7 @@
       const existingIdx =
         normA && byAddr.has(normA)
           ? byAddr.get(normA)
-          : !normA && normN && byName.has(normN)
+          : normN && byName.has(normN)
           ? byName.get(normN)
           : undefined;
 
@@ -824,9 +835,32 @@
           method: 'GET',
           cache: 'no-store',
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) {
+          throw new Error(
+            res.status === 401 || res.status === 403
+              ? `HTTP ${res.status} — Use Publish to web CSV URL`
+              : `HTTP ${res.status}`
+          );
+        }
+        const contentType = (res.headers.get('content-type') || '').toLowerCase();
         const csvText = await res.text();
+        const looksLikeHtml =
+          contentType.includes('text/html') ||
+          /^\s*(<!doctype\s+html|<html|<script|<style)/i.test(csvText);
+        if (looksLikeHtml) {
+          throw new Error('Sheet returned HTML/login page — use Publish to web (.csv) URL');
+        }
         rowObjects = csvRowsToObjects(csvText);
+        if (rowObjects.length === 0) {
+          throw new Error('No lead rows found in CSV response');
+        }
+        const firstKeys = Object.keys(rowObjects[0]);
+        const hasLeadHeaders = firstKeys.some(
+          (k) => k === 'customer name' || k === 'name' || k === 'street address' || k === 'address'
+        );
+        if (!hasLeadHeaders) {
+          throw new Error('CSV headers mismatch — expected Customer Name & Street Address');
+        }
       }
 
       const result = mergeExternalRows(rowObjects, 'sheet');
@@ -1211,6 +1245,8 @@
     const followUpCount = statusCounts['Follow-Up - Aug 2027'] || 0;
     const bouncedCount = statusCounts['Email Bounced - Call/Form'] || 0;
     const phoneOnlyCount = statusCounts['Phone / Form Only'] || 0;
+    const notFitCount = statusCounts['Not a Fit'] || 0;
+    const declinedCount = statusCounts['Declined - Do Not Follow Up'] || 0;
 
     els.kpiTotal.textContent = String(all.length);
     els.kpiValue.textContent = formatCurrency(totalPipeline);
@@ -1226,6 +1262,8 @@
     if (els.countFollowUp) els.countFollowUp.textContent = String(followUpCount);
     if (els.countBounced) els.countBounced.textContent = String(bouncedCount);
     if (els.countPhoneOnly) els.countPhoneOnly.textContent = String(phoneOnlyCount);
+    if (els.countNotFit) els.countNotFit.textContent = String(notFitCount);
+    if (els.countDeclined) els.countDeclined.textContent = String(declinedCount);
 
     syncDynamicStatusPills(all);
     syncFilterUI();

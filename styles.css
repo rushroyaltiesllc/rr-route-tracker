@@ -1889,3 +1889,105 @@ textarea:focus-visible {
   height: 18px;
   accent-color: var(--black);
 }
+
+
+/* ==========================================================================
+   v4 Patch: Fix iPhone 390px Header Clipping & Cascade Order + Extra Statuses
+   ========================================================================== */
+
+html,
+body,
+.app-shell {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+/* Fix cascade bug where .btn (display: inline-flex) overrode .header-desktop-only (display: none) */
+.header-desktop-only {
+  display: none !important;
+}
+
+@media (min-width: 768px) {
+  .header-desktop-only {
+    display: inline-flex !important;
+  }
+}
+
+.header-inner {
+  max-width: 1120px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.brand-lockup {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-actions {
+  flex-shrink: 0;
+}
+
+@media (max-width: 480px) {
+  .header-inner {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .brand-emblem {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-emblem svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .brand-name {
+    font-size: 0.88rem;
+    letter-spacing: 0.04em;
+  }
+
+  .brand-sub {
+    font-size: 0.66rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .sync-header-btn {
+    width: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0;
+  }
+
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.status-notfit {
+  background-color: #E4E4E7;
+  color: #3F3F46;
+  border: 1.5px solid #71717A;
+}
+
+.status-declined {
+  background-color: #FEF2F2;
+  color: #7F1D1D;
+  border: 1.5px solid #991B1B;
+}
