@@ -34,6 +34,10 @@
         </button>
 
         <div class="header-actions">
+          <div class="header-view-tabs header-desktop-only" role="tablist" aria-label="App views">
+            <button type="button" class="header-tab-btn active" id="headerRoutesTab" role="tab" aria-selected="true" aria-controls="routesView">Routes</button>
+            <button type="button" class="header-tab-btn" id="headerStatusTab" role="tab" aria-selected="false" aria-controls="statusView">Status</button>
+          </div>
           <button type="button" class="btn btn-outline-light sync-header-btn" id="headerSyncBtn" aria-label="Sync with Google Sheet">
             <svg class="sync-icon" viewBox="0 0 20 20" width="17" height="17" fill="none" aria-hidden="true">
               <path d="M16.5 10a6.5 6.5 0 11-1.9-4.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -109,8 +113,11 @@
               <button type="button" class="filter-chip" data-status="Quoted">Quoted <span class="chip-count" id="countQuoted">0</span></button>
               <button type="button" class="filter-chip" data-status="Scheduled">Scheduled <span class="chip-count" id="countScheduled">0</span></button>
               <button type="button" class="filter-chip" data-status="Completed">Completed <span class="chip-count" id="countCompleted">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Hot Lead - RFP Pending">Hot Lead - RFP Pending <span class="chip-count" id="countHot">0</span></button>
               <button type="button" class="filter-chip filter-chip-outreach" data-status="Contacted - Email">Contacted - Email <span class="chip-count" id="countContacted">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Follow-Up - Mar 2027">Follow-Up - Mar 2027 <span class="chip-count" id="countFollowUpMar">0</span></button>
               <button type="button" class="filter-chip filter-chip-outreach" data-status="Follow-Up - Aug 2027">Follow-Up - Aug 2027 <span class="chip-count" id="countFollowUp">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-status="Follow-Up - Future / 2028">Follow-Up - Future / 2028 <span class="chip-count" id="countFollowUpFuture">0</span></button>
               <button type="button" class="filter-chip filter-chip-outreach" data-status="Email Bounced - Call/Form">Email Bounced - Call/Form <span class="chip-count" id="countBounced">0</span></button>
               <button type="button" class="filter-chip filter-chip-outreach" data-status="Phone / Form Only">Phone / Form Only <span class="chip-count" id="countPhoneOnly">0</span></button>
               <button type="button" class="filter-chip filter-chip-outreach" data-status="Not a Fit">Not a Fit <span class="chip-count" id="countNotFit">0</span></button>
@@ -136,6 +143,93 @@
 
         <!-- Grouped Lead Cards Container -->
         <div id="routeGroups" class="route-groups"></div>
+      </section>
+
+      <!-- FOLLOW-UP STATUS VIEW -->
+      <section id="statusView" class="view" aria-label="Lead follow-up status tracker">
+        <div class="status-view-head">
+          <div>
+            <p class="form-eyebrow">Outreach Pipeline</p>
+            <h1 class="status-view-title">Lead Follow-Up Status</h1>
+          </div>
+          <span class="status-total-pill" id="statusTotalPill">0 leads</span>
+        </div>
+
+        <!-- Tappable Bucket Summary Cards -->
+        <div class="status-bucket-grid" id="statusBucketGrid" role="group" aria-label="Follow-up stage buckets">
+          <button type="button" class="bucket-card bucket-hot" data-bucket="hot" aria-pressed="false">
+            <span class="bucket-label">Hot Leads &amp; Replies</span>
+            <span class="bucket-value" id="bucketCountHot">0</span>
+            <span class="bucket-sub">RFP, replies &amp; OOO</span>
+          </button>
+          <button type="button" class="bucket-card bucket-emailed" data-bucket="emailed" aria-pressed="false">
+            <span class="bucket-label">Emailed / No Response</span>
+            <span class="bucket-value" id="bucketCountEmailed">0</span>
+            <span class="bucket-sub">Waiting on reply</span>
+          </button>
+          <button type="button" class="bucket-card bucket-calltext" data-bucket="calltext" aria-pressed="false">
+            <span class="bucket-label">Follow Up: Call / Text</span>
+            <span class="bucket-value" id="bucketCountCallText">0</span>
+            <span class="bucket-sub">Bounced, phone &amp; form</span>
+          </button>
+          <button type="button" class="bucket-card bucket-future" data-bucket="future" aria-pressed="false">
+            <span class="bucket-label">Future Follow-Up</span>
+            <span class="bucket-value" id="bucketCountFuture">0</span>
+            <span class="bucket-sub">Mar / Aug 2027 &amp; 2028</span>
+          </button>
+          <button type="button" class="bucket-card bucket-new" data-bucket="new" aria-pressed="false">
+            <span class="bucket-label">New Leads</span>
+            <span class="bucket-value" id="bucketCountNew">0</span>
+            <span class="bucket-sub">Not contacted yet</span>
+          </button>
+          <button type="button" class="bucket-card bucket-notfit" data-bucket="notfit" aria-pressed="false">
+            <span class="bucket-label">Not a Fit</span>
+            <span class="bucket-value" id="bucketCountNotFit">0</span>
+            <span class="bucket-sub">Closed / declined</span>
+          </button>
+        </div>
+
+        <!-- Status Controls Panel -->
+        <div class="controls-panel">
+          <div class="search-wrap">
+            <svg class="search-icon" viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="2"/>
+              <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            <input type="search" id="statusSearchInput" class="search-input" placeholder="Search name, phone, email, address, or notes..." autocomplete="off">
+            <button type="button" id="clearStatusSearchBtn" class="clear-search-btn hidden" aria-label="Clear status search">&times;</button>
+          </div>
+
+          <div class="filters-row">
+            <div class="chip-scroll" role="group" aria-label="Filter follow-up bucket" id="statusBucketPills">
+              <button type="button" class="filter-chip active" data-bucket="all">All Stages <span class="chip-count" id="pillCountAll">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-bucket="hot">Hot &amp; Replies <span class="chip-count" id="pillCountHot">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-bucket="emailed">Emailed / No Resp <span class="chip-count" id="pillCountEmailed">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-bucket="calltext">Call / Text <span class="chip-count" id="pillCountCallText">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-bucket="future">Future <span class="chip-count" id="pillCountFuture">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-bucket="new">New Leads <span class="chip-count" id="pillCountNew">0</span></button>
+              <button type="button" class="filter-chip filter-chip-outreach" data-bucket="notfit">Not a Fit <span class="chip-count" id="pillCountNotFit">0</span></button>
+            </div>
+
+            <div class="shore-toggle" role="group" aria-label="Filter status view by shore" id="statusShoreFilterGroup">
+              <button type="button" class="shore-chip active" data-shore="All">All Shores</button>
+              <button type="button" class="shore-chip" data-shore="East Shore">East Shore</button>
+              <button type="button" class="shore-chip" data-shore="West Shore">West Shore</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Sync Status Line -->
+        <div class="sync-status-bar" id="statusSyncStatusBar">
+          <span class="sync-status-text" id="statusSyncStatusText">Offline cache &bull; Not synced yet</span>
+          <button type="button" class="sync-settings-link" id="openSyncSettingsStatusBtn">Sync Settings</button>
+        </div>
+
+        <!-- Results Meta Line -->
+        <div class="results-meta" id="statusResultsMeta"></div>
+
+        <!-- Grouped Status Cards Container -->
+        <div id="statusLeadGroups" class="route-groups"></div>
       </section>
 
       <!-- LEAD-INTAKE / EDIT FORM VIEW -->
@@ -324,8 +418,11 @@
                         <option value="Completed">Completed</option>
                       </optgroup>
                       <optgroup label="Outreach">
+                        <option value="Hot Lead - RFP Pending">Hot Lead - RFP Pending</option>
                         <option value="Contacted - Email">Contacted - Email</option>
+                        <option value="Follow-Up - Mar 2027">Follow-Up - Mar 2027</option>
                         <option value="Follow-Up - Aug 2027">Follow-Up - Aug 2027</option>
+                        <option value="Follow-Up - Future / 2028">Follow-Up - Future / 2028</option>
                         <option value="Email Bounced - Call/Form">Email Bounced - Call/Form</option>
                         <option value="Phone / Form Only">Phone / Form Only</option>
                         <option value="Not a Fit">Not a Fit</option>
@@ -387,6 +484,13 @@
           <path d="M4 6h16M4 12h16M4 18h10" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
         </svg>
         <span>Routes</span>
+      </button>
+
+      <button type="button" class="bottom-nav-btn" id="navStatusBtn">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" aria-hidden="true">
+          <path d="M4 19h16M7 15v-4M12 15V7M17 15v-2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Status</span>
       </button>
 
       <button type="button" class="bottom-nav-btn bottom-nav-btn-primary" id="navNewLeadBtn">

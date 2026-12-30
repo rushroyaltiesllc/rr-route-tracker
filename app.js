@@ -40,8 +40,11 @@
   const CORE_STATUS_ORDER = ['New Lead', 'Quoted', 'Scheduled', 'Completed'];
 
   const OUTREACH_STATUS_ORDER = [
+    'Hot Lead - RFP Pending',
     'Contacted - Email',
+    'Follow-Up - Mar 2027',
     'Follow-Up - Aug 2027',
+    'Follow-Up - Future / 2028',
     'Email Bounced - Call/Form',
     'Phone / Form Only',
     'Not a Fit',
@@ -271,10 +274,14 @@
     leads: [],
     sync: defaultSyncConfig(),
     isSyncing: false,
+    activeView: 'routes', // 'routes' | 'status' | 'form'
     groupBy: 'zone', // 'zone' | 'day' | 'day-zone'
     statusFilter: 'All',
     shoreFilter: 'All',
     searchQuery: '',
+    statusBucketFilter: 'all', // 'all' | 'hot' | 'emailed' | 'calltext' | 'future' | 'new' | 'notfit'
+    statusShoreFilter: 'All',
+    statusSearchQuery: '',
     editingId: null,
     isPriceOverridden: false,
     pendingConfirmAction: null,
@@ -339,13 +346,17 @@
 
   const els = {
     routesView: document.getElementById('routesView'),
+    statusView: document.getElementById('statusView'),
     formView: document.getElementById('formView'),
     brandHomeBtn: document.getElementById('brandHomeBtn'),
+    headerRoutesTab: document.getElementById('headerRoutesTab'),
+    headerStatusTab: document.getElementById('headerStatusTab'),
     headerSyncBtn: document.getElementById('headerSyncBtn'),
     headerNewLeadBtn: document.getElementById('headerNewLeadBtn'),
     headerExportBtn: document.getElementById('headerExportBtn'),
     toolsBtn: document.getElementById('toolsBtn'),
     navRoutesBtn: document.getElementById('navRoutesBtn'),
+    navStatusBtn: document.getElementById('navStatusBtn'),
     navNewLeadBtn: document.getElementById('navNewLeadBtn'),
     navExportBtn: document.getElementById('navExportBtn'),
 
@@ -367,12 +378,40 @@
     countQuoted: document.getElementById('countQuoted'),
     countScheduled: document.getElementById('countScheduled'),
     countCompleted: document.getElementById('countCompleted'),
+    countHot: document.getElementById('countHot'),
     countContacted: document.getElementById('countContacted'),
+    countFollowUpMar: document.getElementById('countFollowUpMar'),
     countFollowUp: document.getElementById('countFollowUp'),
+    countFollowUpFuture: document.getElementById('countFollowUpFuture'),
     countBounced: document.getElementById('countBounced'),
     countPhoneOnly: document.getElementById('countPhoneOnly'),
     countNotFit: document.getElementById('countNotFit'),
     countDeclined: document.getElementById('countDeclined'),
+
+    statusTotalPill: document.getElementById('statusTotalPill'),
+    statusBucketGrid: document.getElementById('statusBucketGrid'),
+    bucketCountHot: document.getElementById('bucketCountHot'),
+    bucketCountEmailed: document.getElementById('bucketCountEmailed'),
+    bucketCountCallText: document.getElementById('bucketCountCallText'),
+    bucketCountFuture: document.getElementById('bucketCountFuture'),
+    bucketCountNew: document.getElementById('bucketCountNew'),
+    bucketCountNotFit: document.getElementById('bucketCountNotFit'),
+    statusSearchInput: document.getElementById('statusSearchInput'),
+    clearStatusSearchBtn: document.getElementById('clearStatusSearchBtn'),
+    statusBucketPills: document.getElementById('statusBucketPills'),
+    pillCountAll: document.getElementById('pillCountAll'),
+    pillCountHot: document.getElementById('pillCountHot'),
+    pillCountEmailed: document.getElementById('pillCountEmailed'),
+    pillCountCallText: document.getElementById('pillCountCallText'),
+    pillCountFuture: document.getElementById('pillCountFuture'),
+    pillCountNew: document.getElementById('pillCountNew'),
+    pillCountNotFit: document.getElementById('pillCountNotFit'),
+    statusShoreFilterGroup: document.getElementById('statusShoreFilterGroup'),
+    statusSyncStatusBar: document.getElementById('statusSyncStatusBar'),
+    statusSyncStatusText: document.getElementById('statusSyncStatusText'),
+    openSyncSettingsStatusBtn: document.getElementById('openSyncSettingsStatusBtn'),
+    statusResultsMeta: document.getElementById('statusResultsMeta'),
+    statusLeadGroups: document.getElementById('statusLeadGroups'),
 
     syncStatusBar: document.getElementById('syncStatusBar'),
     syncStatusText: document.getElementById('syncStatusText'),
@@ -490,10 +529,16 @@
         return 'status-scheduled';
       case 'Completed':
         return 'status-completed';
+      case 'Hot Lead - RFP Pending':
+        return 'status-hot';
       case 'Contacted - Email':
         return 'status-contacted';
+      case 'Follow-Up - Mar 2027':
+        return 'status-followup-mar';
       case 'Follow-Up - Aug 2027':
         return 'status-followup';
+      case 'Follow-Up - Future / 2028':
+        return 'status-followup-future';
       case 'Email Bounced - Call/Form':
         return 'status-bounced';
       case 'Phone / Form Only':
@@ -536,9 +581,12 @@
       return null;
     }
     if (
+      status === 'Hot Lead - RFP Pending' ||
       status === 'Contacted - Email' ||
       status === 'Phone / Form Only' ||
-      status === 'Follow-Up - Aug 2027'
+      status === 'Follow-Up - Mar 2027' ||
+      status === 'Follow-Up - Aug 2027' ||
+      status === 'Follow-Up - Future / 2028'
     ) {
       return 'Quoted';
     }
@@ -576,28 +624,32 @@
     const lastText = state.sync.lastSyncedAt ? formatRelativeTime(state.sync.lastSyncedAt) : '';
 
     els.headerSyncBtn.classList.toggle('is-syncing', state.isSyncing);
-    els.syncStatusBar.classList.remove('is-ok', 'is-error');
+    const bars = [els.syncStatusBar, els.statusSyncStatusBar].filter(Boolean);
+    bars.forEach((b) => b.classList.remove('is-ok', 'is-error'));
 
+    let statusMessage = '';
     if (state.isSyncing) {
-      els.syncStatusText.textContent = 'Syncing with Google Sheet...';
+      statusMessage = 'Syncing with Google Sheet...';
     } else if (state.sync.lastSyncError && mode !== 'none') {
-      els.syncStatusBar.classList.add('is-error');
-      els.syncStatusText.textContent = `Offline cache (${state.sync.lastSyncError})`;
+      bars.forEach((b) => b.classList.add('is-error'));
+      statusMessage = `Offline cache (${state.sync.lastSyncError})`;
     } else if (mode === 'apps-script') {
-      els.syncStatusBar.classList.add('is-ok');
-      els.syncStatusText.textContent = lastText
+      bars.forEach((b) => b.classList.add('is-ok'));
+      statusMessage = lastText
         ? `Two-way Sheet sync • Last synced ${lastText}`
         : 'Two-way Sheet sync ready • Tap Sync Now';
     } else if (mode === 'csv') {
-      els.syncStatusBar.classList.add('is-ok');
-      els.syncStatusText.textContent = lastText
+      bars.forEach((b) => b.classList.add('is-ok'));
+      statusMessage = lastText
         ? `Sheet CSV sync • Last synced ${lastText}`
         : 'Sheet CSV sync ready • Tap Sync Now';
     } else {
-      els.syncStatusText.textContent = lastText
+      statusMessage = lastText
         ? `Offline cache • Last synced ${lastText}`
         : 'Offline cache only • Connect Google Sheet for live sync';
     }
+    if (els.syncStatusText) els.syncStatusText.textContent = statusMessage;
+    if (els.statusSyncStatusText) els.statusSyncStatusText.textContent = statusMessage;
 
     const summaryText =
       mode === 'none'
@@ -689,6 +741,10 @@
       const rawDay = pickField(rowObj, ['Preferred Day', 'Day']);
       const rawLot = pickField(rowObj, ['Lot Size']).toLowerCase();
       const rawPrice = pickField(rowObj, ['Final Quote ($)', 'Final Quote', 'Price']);
+      const followUpAction = pickField(rowObj, ['Follow-Up Action', 'Follow Up Action', 'Action', 'Next Action']);
+      const nextStep = pickField(rowObj, ['Next Step', 'Next Steps']);
+      const lastContacted = pickField(rowObj, ['Last Contacted', 'Last Contact', 'Email Sent Date', 'Sent Date']);
+      const followUpDate = pickField(rowObj, ['Follow-Up Date', 'Follow Up Date', 'Next Follow-Up', 'Due Date']);
 
       if (!name && !address) return;
 
@@ -729,6 +785,10 @@
             changed = true;
           }
         }
+        if (followUpAction !== '' && existing.followUpAction !== followUpAction) { existing.followUpAction = followUpAction; changed = true; }
+        if (nextStep !== '' && existing.nextStep !== nextStep) { existing.nextStep = nextStep; changed = true; }
+        if (lastContacted !== '' && existing.lastContacted !== lastContacted) { existing.lastContacted = lastContacted; changed = true; }
+        if (followUpDate !== '' && existing.followUpDate !== followUpDate) { existing.followUpDate = followUpDate; changed = true; }
 
         if (changed) {
           existing.updatedAt = nowIso;
@@ -754,6 +814,10 @@
           estimatedPrice: finalPrice,
           finalPrice,
           isPriceOverridden: finalPrice > 0,
+          followUpAction,
+          nextStep,
+          lastContacted,
+          followUpDate,
           createdAt: nowIso,
           updatedAt: nowIso,
         });
@@ -950,11 +1014,29 @@
      ========================================================================== */
 
   function showView(name) {
-    const isForm = name === 'form';
-    els.routesView.classList.toggle('active', !isForm);
-    els.formView.classList.toggle('active', isForm);
-    els.navRoutesBtn.classList.toggle('active', !isForm);
-    els.navNewLeadBtn.classList.toggle('active', isForm);
+    const target = name === 'status' || name === 'form' ? name : 'routes';
+    state.activeView = target;
+
+    els.routesView.classList.toggle('active', target === 'routes');
+    if (els.statusView) els.statusView.classList.toggle('active', target === 'status');
+    els.formView.classList.toggle('active', target === 'form');
+
+    els.navRoutesBtn.classList.toggle('active', target === 'routes');
+    if (els.navStatusBtn) els.navStatusBtn.classList.toggle('active', target === 'status');
+    els.navNewLeadBtn.classList.toggle('active', target === 'form');
+
+    if (els.headerRoutesTab) {
+      els.headerRoutesTab.classList.toggle('active', target === 'routes');
+      els.headerRoutesTab.setAttribute('aria-selected', target === 'routes' ? 'true' : 'false');
+    }
+    if (els.headerStatusTab) {
+      els.headerStatusTab.classList.toggle('active', target === 'status');
+      els.headerStatusTab.setAttribute('aria-selected', target === 'status' ? 'true' : 'false');
+    }
+
+    if (target === 'status') {
+      renderStatusView();
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
 
@@ -1241,8 +1323,11 @@
     const completedCount = statusCounts['Completed'] || 0;
     const newCount = statusCounts['New Lead'] || 0;
     const quotedCount = statusCounts['Quoted'] || 0;
+    const hotCount = statusCounts['Hot Lead - RFP Pending'] || 0;
     const contactedCount = statusCounts['Contacted - Email'] || 0;
+    const followUpMarCount = statusCounts['Follow-Up - Mar 2027'] || 0;
     const followUpCount = statusCounts['Follow-Up - Aug 2027'] || 0;
+    const followUpFutureCount = statusCounts['Follow-Up - Future / 2028'] || 0;
     const bouncedCount = statusCounts['Email Bounced - Call/Form'] || 0;
     const phoneOnlyCount = statusCounts['Phone / Form Only'] || 0;
     const notFitCount = statusCounts['Not a Fit'] || 0;
@@ -1258,8 +1343,11 @@
     els.countQuoted.textContent = String(quotedCount);
     els.countScheduled.textContent = String(scheduledCount);
     els.countCompleted.textContent = String(completedCount);
+    if (els.countHot) els.countHot.textContent = String(hotCount);
     if (els.countContacted) els.countContacted.textContent = String(contactedCount);
+    if (els.countFollowUpMar) els.countFollowUpMar.textContent = String(followUpMarCount);
     if (els.countFollowUp) els.countFollowUp.textContent = String(followUpCount);
+    if (els.countFollowUpFuture) els.countFollowUpFuture.textContent = String(followUpFutureCount);
     if (els.countBounced) els.countBounced.textContent = String(bouncedCount);
     if (els.countPhoneOnly) els.countPhoneOnly.textContent = String(phoneOnlyCount);
     if (els.countNotFit) els.countNotFit.textContent = String(notFitCount);
@@ -1268,6 +1356,9 @@
     syncDynamicStatusPills(all);
     syncFilterUI();
     updateSyncStatusUI();
+    if (typeof renderStatusView === 'function') {
+      renderStatusView();
+    }
 
     els.toolsLeadCount.textContent = String(all.length);
 
@@ -1478,6 +1569,464 @@
             <button type="button" class="card-action-btn" data-action="edit-lead" data-id="${escapeHtml(lead.id)}">Edit</button>
             <button type="button" class="card-action-btn is-delete" data-action="delete-lead" data-id="${escapeHtml(lead.id)}">Delete</button>
           </div>
+        </div>
+      </article>
+    `;
+  }
+
+  /* ==========================================================================
+     Status Tab: Follow-Up Buckets, Contact Extraction & Quick Actions
+     ========================================================================== */
+
+  const STATUS_BUCKETS = [
+    { key: 'hot', label: 'Hot Leads & Replies', order: 1 },
+    { key: 'emailed', label: 'Emailed / No Response', order: 2 },
+    { key: 'calltext', label: 'Follow Up: Call / Text', order: 3 },
+    { key: 'future', label: 'Future Follow-Up', order: 4 },
+    { key: 'new', label: 'New Leads', order: 5 },
+    { key: 'notfit', label: 'Not a Fit', order: 6 },
+  ];
+
+  const BUCKET_META = Object.fromEntries(STATUS_BUCKETS.map((b) => [b.key, b]));
+
+  function extractLeadEmails(lead) {
+    const found = [];
+    const seen = new Set();
+    const pushEmail = (raw) => {
+      const cleaned = String(raw || '').trim().replace(/[),.;:]+$/g, '');
+      if (!cleaned || !cleaned.includes('@')) return;
+      const lower = cleaned.toLowerCase();
+      if (lower === 'rushjustin55@gmail.com' || lower === 'landscaping@rushroyalties.com') return;
+      if (seen.has(lower)) return;
+      seen.add(lower);
+      found.push(cleaned);
+    };
+
+    const contact = String(lead.contact || '').trim();
+    if (contact.includes('@')) {
+      (contact.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).forEach(pushEmail);
+    }
+
+    const notes = String(lead.notes || '');
+    (notes.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).forEach(pushEmail);
+
+    return found;
+  }
+
+  function extractLeadPhones(lead) {
+    const found = [];
+    const seen = new Set();
+    const pushPhone = (raw) => {
+      const display = String(raw || '').trim();
+      const digits = display.replace(/[^\d]/g, '');
+      const normalized = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
+      if (normalized.length !== 10) return;
+      if (seen.has(normalized)) return;
+      seen.add(normalized);
+      found.push({
+        display,
+        tel: `+1${normalized}`,
+        sms: `+1${normalized}`,
+      });
+    };
+
+    const phonePattern = /(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]\d{3}[\s.-]\d{4}/g;
+    const contact = String(lead.contact || '');
+    (contact.match(phonePattern) || []).forEach(pushPhone);
+
+    const notes = String(lead.notes || '');
+    (notes.match(phonePattern) || []).forEach(pushPhone);
+
+    return found;
+  }
+
+  function parseIsoDatesFromText(text) {
+    const matches = String(text || '').match(/\b202\d-\d{2}-\d{2}\b/g) || [];
+    return matches.filter((iso) => {
+      const d = new Date(`${iso}T12:00:00`);
+      return !Number.isNaN(d.getTime());
+    });
+  }
+
+  function extractEmailSentInfo(lead) {
+    const notes = String(lead.notes || '');
+    let sentDate = '';
+    let sentCount = 0;
+
+    if (lead.lastContacted) {
+      const explicitDates = parseIsoDatesFromText(lead.lastContacted);
+      if (explicitDates.length > 0) sentDate = explicitDates[0];
+    }
+
+    const segments = notes.split('|');
+    segments.forEach((seg) => {
+      if (/(email sent|intro email|combined grounds \+ painting email|batch \d+)/i.test(seg) && !/bounced|blocked/i.test(seg)) {
+        sentCount += 1;
+        const dates = parseIsoDatesFromText(seg);
+        if (dates.length > 0) {
+          sentDate = dates[dates.length - 1];
+        }
+      }
+    });
+
+    if (sentCount === 0 && String(lead.status || '').trim() === 'Contacted - Email') {
+      sentCount = 1;
+    }
+
+    if (!sentDate) {
+      const allDates = parseIsoDatesFromText(notes);
+      if (allDates.length > 0) {
+        sentDate = allDates[0];
+      }
+    }
+
+    let daysSince = null;
+    let formattedDate = '';
+    if (sentDate) {
+      const d = new Date(`${sentDate}T12:00:00`);
+      if (!Number.isNaN(d.getTime())) {
+        const now = new Date();
+        const todayNoon = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+        daysSince = Math.max(0, Math.floor((todayNoon.getTime() - d.getTime()) / 86400000));
+        formattedDate = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+    }
+
+    return { sentCount, sentDate, formattedDate, daysSince };
+  }
+
+  function formatDaysAgoLabel(daysSince) {
+    if (daysSince === null || daysSince === undefined) return '';
+    if (daysSince === 0) return 'sent today';
+    if (daysSince === 1) return '1 day ago';
+    return `${daysSince} days ago`;
+  }
+
+  function classifyLeadBucket(lead) {
+    const status = String(lead.status || 'New Lead').trim();
+    const statusLower = status.toLowerCase();
+    const notes = String(lead.notes || '');
+    const notesLower = notes.toLowerCase();
+    const actionText = `${lead.followUpAction || ''} ${lead.nextStep || ''}`.toLowerCase();
+
+    const isOoo = /\b(ooo|auto-reply|out of office|holiday auto-reply)\b/i.test(notes);
+    const hasHumanReply = /\b(replied|reply|will send an rfp|interested)\b/i.test(notes) && !isOoo;
+
+    // 1. Not a Fit / Declined
+    if (
+      statusLower.includes('not a fit') ||
+      statusLower.includes('declined') ||
+      statusLower.includes('do not follow') ||
+      statusLower.includes('unsubscribed')
+    ) {
+      return { bucket: 'notfit', tag: status === 'Not a Fit' ? '' : 'Declined', tagClass: '' };
+    }
+
+    // 2. Follow Up: Call / Text (explicit bounced, phone/form, or action column flag)
+    if (
+      statusLower.includes('bounced') ||
+      statusLower.includes('phone / form') ||
+      statusLower.includes('call/form') ||
+      /\b(call|text|sms|phone)\b/i.test(actionText)
+    ) {
+      const isBounced = statusLower.includes('bounced');
+      return {
+        bucket: 'calltext',
+        tag: isBounced ? 'Email Bounced' : 'Phone / Form',
+        tagClass: 'is-hot',
+      };
+    }
+
+    // 3. Future Follow-Up (Mar 2027, Aug 2027, Future / 2028, etc.)
+    if (
+      statusLower.includes('follow-up') ||
+      statusLower.includes('follow up') ||
+      /202[7-9]|203\d/.test(statusLower)
+    ) {
+      return {
+        bucket: 'future',
+        tag: status.replace(/^Follow-Up\s*-\s*/i, '') || 'Future',
+        tagClass: '',
+      };
+    }
+
+    // 4. Hot Leads & Active Replies / OOO
+    if (
+      statusLower.includes('hot lead') ||
+      statusLower.includes('rfp') ||
+      statusLower === 'quoted' ||
+      (statusLower === 'contacted - email' && (isOoo || hasHumanReply))
+    ) {
+      if (statusLower.includes('rfp') || statusLower.includes('hot lead')) {
+        return { bucket: 'hot', tag: 'Hot Lead / RFP', tagClass: 'is-hot' };
+      }
+      if (isOoo) {
+        return { bucket: 'hot', tag: 'OOO Auto-Reply', tagClass: 'is-ooo' };
+      }
+      if (hasHumanReply) {
+        return { bucket: 'hot', tag: 'Replied', tagClass: 'is-hot' };
+      }
+      return { bucket: 'hot', tag: 'Quoted', tagClass: 'is-hot' };
+    }
+
+    // 5. Emailed / No Response
+    if (statusLower.includes('contacted - email') || statusLower.includes('emailed')) {
+      return { bucket: 'emailed', tag: '', tagClass: '' };
+    }
+
+    // 6. New Leads (default)
+    if (statusLower === 'new lead' || statusLower === '') {
+      return { bucket: 'new', tag: '', tagClass: '' };
+    }
+
+    // Fallback for Scheduled / Completed / custom statuses
+    if (statusLower === 'scheduled' || statusLower === 'completed') {
+      return { bucket: 'hot', tag: status, tagClass: '' };
+    }
+    return { bucket: 'new', tag: status, tagClass: '' };
+  }
+
+  function renderStatusView() {
+    if (!els.statusView || !els.statusLeadGroups) return;
+
+    const all = state.leads;
+    const classified = all.map((lead) => ({
+      lead,
+      info: classifyLeadBucket(lead),
+      sent: extractEmailSentInfo(lead),
+      phones: extractLeadPhones(lead),
+      emails: extractLeadEmails(lead),
+    }));
+
+    const counts = { all: all.length, hot: 0, emailed: 0, calltext: 0, future: 0, new: 0, notfit: 0 };
+    classified.forEach(({ info }) => {
+      if (counts[info.bucket] !== undefined) counts[info.bucket] += 1;
+    });
+
+    if (els.statusTotalPill) {
+      els.statusTotalPill.textContent = `${all.length} ${all.length === 1 ? 'lead' : 'leads'}`;
+    }
+
+    if (els.bucketCountHot) els.bucketCountHot.textContent = String(counts.hot);
+    if (els.bucketCountEmailed) els.bucketCountEmailed.textContent = String(counts.emailed);
+    if (els.bucketCountCallText) els.bucketCountCallText.textContent = String(counts.calltext);
+    if (els.bucketCountFuture) els.bucketCountFuture.textContent = String(counts.future);
+    if (els.bucketCountNew) els.bucketCountNew.textContent = String(counts.new);
+    if (els.bucketCountNotFit) els.bucketCountNotFit.textContent = String(counts.notfit);
+
+    if (els.pillCountAll) els.pillCountAll.textContent = String(counts.all);
+    if (els.pillCountHot) els.pillCountHot.textContent = String(counts.hot);
+    if (els.pillCountEmailed) els.pillCountEmailed.textContent = String(counts.emailed);
+    if (els.pillCountCallText) els.pillCountCallText.textContent = String(counts.calltext);
+    if (els.pillCountFuture) els.pillCountFuture.textContent = String(counts.future);
+    if (els.pillCountNew) els.pillCountNew.textContent = String(counts.new);
+    if (els.pillCountNotFit) els.pillCountNotFit.textContent = String(counts.notfit);
+
+    // Sync active highlight on bucket cards & pills
+    if (els.statusBucketGrid) {
+      els.statusBucketGrid.querySelectorAll('.bucket-card').forEach((card) => {
+        const isActive = card.dataset.bucket === state.statusBucketFilter;
+        card.classList.toggle('active', isActive);
+        card.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      });
+    }
+    if (els.statusBucketPills) {
+      els.statusBucketPills.querySelectorAll('.filter-chip').forEach((btn) => {
+        const isActive = btn.dataset.bucket === state.statusBucketFilter;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+      });
+    }
+
+    const q = state.statusSearchQuery.trim().toLowerCase();
+    const filtered = classified.filter(({ lead, info, phones, emails }) => {
+      if (state.statusBucketFilter !== 'all' && info.bucket !== state.statusBucketFilter) return false;
+      const shore = getLeadShore(lead);
+      if (state.statusShoreFilter !== 'All' && shore !== state.statusShoreFilter) return false;
+      if (q) {
+        const haystack = [
+          lead.name,
+          lead.contact,
+          lead.address,
+          lead.zone,
+          shore,
+          lead.status,
+          lead.notes,
+          lead.followUpAction,
+          lead.nextStep,
+          lead.followUpDate,
+          phones.map((p) => p.display).join(' '),
+          emails.join(' '),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (all.length === 0) {
+      if (els.statusResultsMeta) els.statusResultsMeta.textContent = '';
+      els.statusLeadGroups.innerHTML = `
+        <div class="empty-state">
+          <h3>No leads synced yet</h3>
+          <p>Connect your Google Sheet CSV URL in Sync Settings to track outreach stages.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-gold" data-action="open-sync">Connect Google Sheet</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (filtered.length === 0) {
+      if (els.statusResultsMeta) els.statusResultsMeta.textContent = '0 matching leads';
+      els.statusLeadGroups.innerHTML = `
+        <div class="empty-state">
+          <h3>No matching leads in this stage</h3>
+          <p>Try clearing your search or switching to All Stages.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-gold" data-action="clear-status-filters">Reset Filters</button>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const activeLabel =
+      state.statusBucketFilter === 'all'
+        ? ''
+        : ` &bull; Stage: <strong>${escapeHtml(BUCKET_META[state.statusBucketFilter]?.label || state.statusBucketFilter)}</strong>`;
+    if (els.statusResultsMeta) {
+      els.statusResultsMeta.innerHTML = `<span>Showing <strong>${filtered.length}</strong> of ${all.length} leads${activeLabel}</span>`;
+    }
+
+    // Group filtered items by bucket in priority order
+    const grouped = new Map();
+    STATUS_BUCKETS.forEach((b) => grouped.set(b.key, []));
+    filtered.forEach((item) => {
+      if (!grouped.has(item.info.bucket)) grouped.set(item.info.bucket, []);
+      grouped.get(item.info.bucket).push(item);
+    });
+
+    els.statusLeadGroups.innerHTML = STATUS_BUCKETS.filter((b) => (grouped.get(b.key) || []).length > 0)
+      .map((b) => {
+        const items = grouped.get(b.key);
+        const countLabel = items.length === 1 ? '1 lead' : `${items.length} leads`;
+        // Sort emailed leads by oldest sent first (or alphabetically when no date)
+        if (b.key === 'emailed') {
+          items.sort((a, c) => (a.sent.sentDate || '9999').localeCompare(c.sent.sentDate || '9999'));
+        } else {
+          items.sort((a, c) => String(a.lead.name || '').localeCompare(String(c.lead.name || '')));
+        }
+        return `
+          <section class="route-group">
+            <div class="group-header">
+              <div class="group-title-wrap">
+                <h2 class="group-title">${escapeHtml(b.label)}</h2>
+              </div>
+              <span class="group-meta">${countLabel}</span>
+            </div>
+            <div class="cards-grid">${items.map(renderStatusLeadCard).join('')}</div>
+          </section>`;
+      })
+      .join('');
+  }
+
+  function renderStatusLeadCard(item) {
+    const { lead, info, sent, phones, emails } = item;
+    const shore = getLeadShore(lead);
+    const currentStatus = lead.status || 'New Lead';
+    const encodedAddress = encodeURIComponent(lead.address || '');
+    const mapsUrl = `https://maps.apple.com/?q=${encodedAddress}`;
+
+    const primaryPhone = phones[0] || null;
+    const primaryEmail = emails[0] || '';
+
+    let sentBannerHtml = '';
+    if (info.bucket === 'emailed') {
+      const countText = sent.sentCount === 1 ? '1 email sent / no response' : `${sent.sentCount} emails sent / no response`;
+      const dateText = sent.formattedDate ? ` &bull; ${escapeHtml(sent.formattedDate)}` : '';
+      const agoText = sent.daysSince !== null ? ` (${escapeHtml(formatDaysAgoLabel(sent.daysSince))})` : '';
+      sentBannerHtml = `<div class="status-sent-banner">${escapeHtml(countText)}${dateText}${agoText}</div>`;
+    } else if (info.bucket === 'hot') {
+      const dateText = sent.formattedDate ? `Last touch: ${escapeHtml(sent.formattedDate)} (${escapeHtml(formatDaysAgoLabel(sent.daysSince))})` : 'Active lead — review latest note';
+      sentBannerHtml = `<div class="status-sent-banner is-hot">${dateText}</div>`;
+    } else if (info.bucket === 'calltext') {
+      const reason = currentStatus.toLowerCase().includes('bounced')
+        ? 'Email bounced — follow up by phone, text, or web form'
+        : 'Reach out by phone, text, or website contact form';
+      sentBannerHtml = `<div class="status-sent-banner is-calltext">${escapeHtml(reason)}</div>`;
+    }
+
+    const extraPills = [];
+    if (lead.followUpAction) extraPills.push(`<span class="status-extra-pill">Action: ${escapeHtml(lead.followUpAction)}</span>`);
+    if (lead.nextStep) extraPills.push(`<span class="status-extra-pill">Next: ${escapeHtml(lead.nextStep)}</span>`);
+    if (lead.followUpDate) extraPills.push(`<span class="status-extra-pill">Due: ${escapeHtml(lead.followUpDate)}</span>`);
+    const extraRowHtml = extraPills.length > 0 ? `<div class="status-extra-row">${extraPills.join('')}</div>` : '';
+
+    const quickBtns = [];
+    if (primaryPhone) {
+      quickBtns.push(`<a class="quick-action-btn is-call" href="tel:${escapeHtml(primaryPhone.tel)}" aria-label="Call ${escapeHtml(lead.name)}">&#9742; Call</a>`);
+      quickBtns.push(`<a class="quick-action-btn is-text" href="sms:${escapeHtml(primaryPhone.sms)}" aria-label="Text ${escapeHtml(lead.name)}">&#128172; Text</a>`);
+    }
+    if (primaryEmail) {
+      quickBtns.push(`<a class="quick-action-btn is-email" href="mailto:${escapeHtml(primaryEmail)}" aria-label="Email ${escapeHtml(lead.name)}">&#9993; Email</a>`);
+    }
+    const quickRowHtml = quickBtns.length > 0 ? `<div class="quick-actions-row">${quickBtns.join('')}</div>` : '';
+
+    const coreOptions = CORE_STATUS_ORDER.map(
+      (st) => `<option value="${escapeHtml(st)}"${currentStatus === st ? ' selected' : ''}>${escapeHtml(st)}</option>`
+    ).join('');
+    const outreachOptions = OUTREACH_STATUS_ORDER.map(
+      (st) => `<option value="${escapeHtml(st)}"${currentStatus === st ? ' selected' : ''}>${escapeHtml(st)}</option>`
+    ).join('');
+    const customOption =
+      !STATUS_ORDER.includes(currentStatus)
+        ? `<option value="${escapeHtml(currentStatus)}" selected>${escapeHtml(currentStatus)}</option>`
+        : '';
+
+    return `
+      <article class="lead-card" data-lead-id="${escapeHtml(lead.id)}">
+        <div class="lead-top">
+          <div class="lead-identity">
+            <h3 class="lead-name">${escapeHtml(lead.name)}</h3>
+            <div class="status-card-contact-meta">
+              ${primaryPhone ? `<span>${escapeHtml(primaryPhone.display)}</span>` : ''}
+              ${primaryEmail ? `<span>${escapeHtml(primaryEmail)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+
+        <div class="lead-badges">
+          <span class="status-badge ${statusClass(currentStatus)}">${escapeHtml(currentStatus)}</span>
+          ${info.tag ? `<span class="status-bucket-tag ${info.tagClass}">${escapeHtml(info.tag)}</span>` : ''}
+          ${lead.zone ? `<span class="meta-pill">${escapeHtml(lead.zone)}</span>` : ''}
+          <span class="shore-tag ${shoreClass(shore)}">${escapeHtml(shore)}</span>
+        </div>
+
+        ${sentBannerHtml}
+        ${extraRowHtml}
+
+        ${lead.address ? `
+        <div class="lead-address-row">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+            <path d="M10 18s6-5.2 6-10a6 6 0 10-12 0c0 4.8 6 10 6 10z" stroke="#0A0A0C" stroke-width="2" fill="#F2C12E"/>
+            <circle cx="10" cy="8" r="2" fill="#0A0A0C"/>
+          </svg>
+          <span>${escapeHtml(lead.address)}</span>
+        </div>` : ''}
+
+        ${lead.notes ? `<p class="lead-notes">${escapeHtml(lead.notes)}</p>` : ''}
+
+        ${quickRowHtml}
+
+        <div class="status-card-foot-row">
+          <select class="status-select" aria-label="Status for ${escapeHtml(lead.name)}" data-action="change-status" data-id="${escapeHtml(lead.id)}">
+            <optgroup label="Core Pipeline">${coreOptions}</optgroup>
+            <optgroup label="Outreach">${outreachOptions}</optgroup>
+            ${customOption}
+          </select>
+          <a class="card-action-btn" href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer">Maps</a>
+          <button type="button" class="card-action-btn" data-action="edit-lead" data-id="${escapeHtml(lead.id)}">Edit</button>
         </div>
       </article>
     `;
@@ -1861,6 +2410,10 @@
   function bindEvents() {
     els.brandHomeBtn.addEventListener('click', () => showView('routes'));
     els.navRoutesBtn.addEventListener('click', () => showView('routes'));
+    if (els.navStatusBtn) els.navStatusBtn.addEventListener('click', () => showView('status'));
+    if (els.headerRoutesTab) els.headerRoutesTab.addEventListener('click', () => showView('routes'));
+    if (els.headerStatusTab) els.headerStatusTab.addEventListener('click', () => showView('status'));
+    if (els.openSyncSettingsStatusBtn) els.openSyncSettingsStatusBtn.addEventListener('click', openSyncModal);
     els.headerSyncBtn.addEventListener('click', () => syncFromSheet({ silent: false }));
     els.headerNewLeadBtn.addEventListener('click', openNewLeadForm);
     els.navNewLeadBtn.addEventListener('click', openNewLeadForm);
@@ -1973,6 +2526,94 @@
       if (!select) return;
       updateLeadStatus(select.dataset.id, select.value);
     });
+
+    // Status tab bucket cards
+    if (els.statusBucketGrid) {
+      els.statusBucketGrid.addEventListener('click', (e) => {
+        const card = e.target.closest('[data-bucket]');
+        if (!card) return;
+        const bucket = card.dataset.bucket;
+        state.statusBucketFilter = state.statusBucketFilter === bucket ? 'all' : bucket;
+        renderStatusView();
+      });
+    }
+
+    // Status tab filter pills
+    if (els.statusBucketPills) {
+      els.statusBucketPills.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-bucket]');
+        if (!btn) return;
+        state.statusBucketFilter = btn.dataset.bucket || 'all';
+        renderStatusView();
+      });
+    }
+
+    // Status tab shore toggle
+    if (els.statusShoreFilterGroup) {
+      els.statusShoreFilterGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-shore]');
+        if (!btn) return;
+        state.statusShoreFilter = btn.dataset.shore || 'All';
+        els.statusShoreFilterGroup.querySelectorAll('.shore-chip').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        renderStatusView();
+      });
+    }
+
+    // Status tab search
+    if (els.statusSearchInput) {
+      els.statusSearchInput.addEventListener('input', () => {
+        state.statusSearchQuery = els.statusSearchInput.value;
+        if (els.clearStatusSearchBtn) {
+          els.clearStatusSearchBtn.classList.toggle('hidden', !state.statusSearchQuery);
+        }
+        renderStatusView();
+      });
+    }
+
+    if (els.clearStatusSearchBtn) {
+      els.clearStatusSearchBtn.addEventListener('click', () => {
+        state.statusSearchQuery = '';
+        els.statusSearchInput.value = '';
+        els.clearStatusSearchBtn.classList.add('hidden');
+        els.statusSearchInput.focus();
+        renderStatusView();
+      });
+    }
+
+    // Delegated actions on Status view cards & empty state
+    if (els.statusLeadGroups) {
+      els.statusLeadGroups.addEventListener('click', (e) => {
+        const target = e.target.closest('[data-action]');
+        if (!target) return;
+        const action = target.dataset.action;
+        const id = target.dataset.id;
+        if (action === 'edit-lead') {
+          openEditLeadForm(id);
+        } else if (action === 'open-sync') {
+          openSyncModal();
+        } else if (action === 'clear-status-filters') {
+          state.statusBucketFilter = 'all';
+          state.statusShoreFilter = 'All';
+          state.statusSearchQuery = '';
+          if (els.statusSearchInput) els.statusSearchInput.value = '';
+          if (els.clearStatusSearchBtn) els.clearStatusSearchBtn.classList.add('hidden');
+          if (els.statusShoreFilterGroup) {
+            els.statusShoreFilterGroup.querySelectorAll('.shore-chip').forEach((b) => {
+              b.classList.toggle('active', b.dataset.shore === 'All');
+            });
+          }
+          renderStatusView();
+        }
+      });
+
+      els.statusLeadGroups.addEventListener('change', (e) => {
+        const select = e.target.closest('[data-action="change-status"]');
+        if (!select) return;
+        updateLeadStatus(select.dataset.id, select.value);
+      });
+    }
 
     // Form quote listeners
     els.zoneSelect.addEventListener('change', updateZoneShoreHint);

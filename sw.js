@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rr-tracker-v4';
+const CACHE_NAME = 'rr-tracker-v5';
 
 const CORE_ASSETS = [
   './',

@@ -1991,3 +1991,331 @@ body,
   color: #7F1D1D;
   border: 1.5px solid #991B1B;
 }
+
+
+/* ==========================================================================
+   v5 Patch: Status Tab, Follow-Up Buckets & Quick Call/Text/Email Actions
+   ========================================================================== */
+
+/* Desktop Header View Tabs */
+.header-view-tabs {
+  display: inline-flex;
+  align-items: center;
+  background-color: var(--black-elevated);
+  border: 1.5px solid var(--gold-border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+  gap: 3px;
+}
+
+.header-tab-btn {
+  min-height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #E4E4E7;
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.header-tab-btn:hover {
+  color: var(--gold);
+  background-color: var(--black-soft);
+}
+
+.header-tab-btn.active {
+  background-color: var(--gold);
+  color: var(--black);
+}
+
+/* Mobile 4-Button Bottom Navigation */
+.bottom-nav {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  padding: 8px 8px calc(8px + var(--safe-bottom));
+}
+
+.bottom-nav-btn {
+  font-size: 0.68rem;
+  padding: 4px 2px;
+}
+
+/* Status View Header */
+.status-view-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+
+.status-view-title {
+  margin: 2px 0 0;
+  font-size: 1.45rem;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  color: var(--white);
+}
+
+.status-total-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background-color: var(--black-elevated);
+  border: 1.5px solid var(--gold-border);
+  color: var(--gold);
+  font-size: 0.8rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tappable Follow-Up Bucket Grid */
+.status-bucket-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+@media (min-width: 640px) {
+  .status-bucket-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .status-bucket-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+.bucket-card {
+  text-align: left;
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--black-elevated);
+  border: 1.5px solid var(--border-dark);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.08s ease, background-color 0.14s ease;
+}
+
+.bucket-card:hover {
+  background-color: var(--black-soft);
+  border-color: var(--gold-border);
+}
+
+.bucket-card:active {
+  transform: scale(0.985);
+}
+
+.bucket-card.active {
+  border-color: var(--gold);
+  background-color: #1D1A0E;
+  box-shadow: 0 0 0 2px rgba(242, 193, 46, 0.35);
+}
+
+.bucket-hot { border-left-color: #F59E0B; }
+.bucket-emailed { border-left-color: #60A5FA; }
+.bucket-calltext { border-left-color: #F87171; }
+.bucket-future { border-left-color: #D4AF37; }
+.bucket-new { border-left-color: var(--gold); }
+.bucket-notfit { border-left-color: #71717A; }
+
+.bucket-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #E4E4E7;
+  line-height: 1.25;
+}
+
+.bucket-hot .bucket-label { color: #FCD34D; }
+.bucket-emailed .bucket-label { color: #93C5FD; }
+.bucket-calltext .bucket-label { color: #FCA5A5; }
+.bucket-future .bucket-label { color: var(--gold); }
+.bucket-notfit .bucket-label { color: #A1A1AA; }
+
+.bucket-value {
+  font-size: 1.55rem;
+  font-weight: 900;
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.bucket-sub {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #A1A1AA;
+}
+
+/* Status Card Badges */
+.status-hot {
+  background-color: #FEF3C7;
+  color: #92400E;
+  border: 1.5px solid #D97706;
+}
+
+.status-followup-mar {
+  background-color: #FFFBEB;
+  color: #92400E;
+  border: 1.5px solid #B45309;
+}
+
+.status-followup-future {
+  background-color: #F5F3FF;
+  color: #4C1D95;
+  border: 1.5px solid #6D28D9;
+}
+
+.status-bucket-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  background-color: var(--black);
+  color: var(--gold);
+  border: 1.5px solid var(--gold-border);
+  white-space: nowrap;
+}
+
+.status-bucket-tag.is-ooo {
+  background-color: #FEF3C7;
+  color: #92400E;
+  border-color: #D97706;
+}
+
+.status-bucket-tag.is-hot {
+  background-color: #B45309;
+  color: #FFFFFF;
+  border-color: #78350F;
+}
+
+.status-sent-banner {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background-color: #EFF6FF;
+  border: 1.5px solid #BFDBFE;
+  color: #1E3A8A;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.status-sent-banner.is-hot {
+  background-color: #FFFBEB;
+  border-color: #FCD34D;
+  color: #78350F;
+}
+
+.status-sent-banner.is-calltext {
+  background-color: #FEF2F2;
+  border-color: #FECACA;
+  color: #991B1B;
+}
+
+.status-extra-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-extra-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background-color: var(--gold-tint);
+  border: 1.5px solid var(--gold-border);
+  color: var(--ink);
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+/* Quick Call / Text / Email Action Buttons */
+.quick-actions-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 8px;
+}
+
+.quick-action-btn {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--ink);
+  background-color: var(--white);
+  color: var(--ink);
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: transform 0.08s ease, background-color 0.12s ease;
+}
+
+.quick-action-btn:active {
+  transform: scale(0.97);
+}
+
+.quick-action-btn.is-call {
+  background-color: var(--green-done);
+  border-color: var(--green-done-border);
+  color: var(--white);
+}
+
+.quick-action-btn.is-text {
+  background-color: var(--gold);
+  border-color: var(--ink);
+  color: var(--black);
+}
+
+.quick-action-btn.is-email {
+  background-color: var(--black);
+  border-color: var(--black);
+  color: var(--gold);
+}
+
+.status-card-contact-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #1F2937;
+}
+
+.status-card-contact-meta span {
+  word-break: break-word;
+}
+
+.status-card-foot-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
